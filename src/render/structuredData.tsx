@@ -17,6 +17,7 @@ import {
     type RenderContext,
 } from "./context.ts";
 import { dayKey, endOfDay } from "./format.ts";
+import { MENUS_ANCHOR } from "./menus.tsx";
 import { documentLanguage } from "./links.ts";
 import {
     addressLines,
@@ -206,25 +207,33 @@ const AMENITY_TYPES: Record<string, string> = {
 export function amenityJsonLd(
     doc: AmenityDoc & { meta?: { description?: string | null } | null },
     amenity: Amenity | undefined,
-    context: Context
+    context: Context,
+    /** Its menus, shown on its page. */
+    menus: readonly unknown[] = []
 ): JsonLdObject {
     const image = amenityImage(doc, amenity);
+    const url = absoluteUrl(
+        context,
+        context.href(contentPath("amenities", doc.slug))
+    );
     const hours = amenity?.hasHours ? openingHours(amenity.schedules) : [];
     return {
         "@type": AMENITY_TYPES[amenity?.category ?? ""] ?? "Place",
         name: doc.title,
-        url: absoluteUrl(
-            context,
-            context.href(contentPath("amenities", doc.slug))
-        ),
+        url,
         description:
             doc.meta?.description ||
             doc.summary ||
             amenity?.description ||
             undefined,
         image: image?.url ? [absoluteUrl(context, image.url)] : undefined,
+        logo: amenity?.logoUrl
+            ? absoluteUrl(context, amenity.logoUrl)
+            : undefined,
         address: postalAddress(context.settings.contact),
         openingHoursSpecification: hours.length ? hours : undefined,
+        // Where its menus are on the page (FoodEstablishment's).
+        hasMenu: menus.length ? `${url}#${MENUS_ANCHOR}` : undefined,
         containedInPlace: resortReference(context),
     };
 }

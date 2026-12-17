@@ -635,6 +635,7 @@ describe("structured data", () => {
             category: "restaurant",
             description: "Burgers at the top.",
             imageUrls: ["https://cdn.example/grill.jpg"],
+            logoUrl: "https://cdn.example/grill-logo.png",
             hasHours: true,
             schedules: [{ ...schedule, inEffect: true }],
         };
@@ -644,6 +645,7 @@ describe("structured data", () => {
             url: "https://www.resort.example/amenities/summit-grill",
             description: "Burgers at the top.",
             image: ["https://cdn.example/grill.jpg"],
+            logo: "https://cdn.example/grill-logo.png",
             address: { addressLocality: "Snowfield" },
             openingHoursSpecification: [{ opens: "11:00", closes: "15:00" }],
             containedInPlace: {
@@ -658,6 +660,7 @@ describe("structured data", () => {
         );
         expect(lockers["@type"]).toBe("Place");
         expect(lockers.openingHoursSpecification).toBeUndefined();
+        expect(amenityJsonLd(doc, undefined, context).logo).toBeUndefined();
         expect(amenityJsonLd(doc, undefined, context)["@type"]).toBe("Place");
     });
 

@@ -3,6 +3,7 @@
 import { useState } from "react";
 
 import type { Messages } from "../i18n/translator.ts";
+import { LiftIconGlyph, type LiftIconData } from "./liftIcons.tsx";
 
 type CalendarMessages = Messages<
     | "calendar.heading"
@@ -11,6 +12,8 @@ type CalendarMessages = Messages<
     | "calendar.today"
     | "calendar.closed"
     | "calendar.events"
+    | "hoursPage.lifts"
+    | "hoursPage.amenities"
 >;
 
 /** One of the site's events, on a day of the calendar. */
@@ -19,6 +22,17 @@ export interface CalendarEvent {
     href: string;
     /** "6:30 PM – 9:00 PM", or for one of several days, its whole run. */
     time?: string;
+}
+
+/** A lift's or amenity's hours on a day, formatted. */
+export interface CalendarHours {
+    id: string;
+    name: string;
+    /** "9:00 AM – 4:00 PM", or "Closed". */
+    hours: string;
+    closed?: true;
+    /** A lift's type. */
+    icon?: LiftIconData;
 }
 
 /** A day on the hours calendar, with its text already formatted. */
@@ -36,12 +50,12 @@ export interface CalendarCell {
     opens?: string;
     closes?: string;
     closure?: string;
-    /** The source's name for the day, e.g. "Opening day". */
-    event?: string;
     /** The site's events that day. */
     events?: CalendarEvent[];
+    /** Lifts' hours, when the block shows them. */
+    lifts?: CalendarHours[];
     /** Amenities' hours, when the block shows them. */
-    amenities?: { id: string; name: string; hours: string }[];
+    amenities?: CalendarHours[];
     past: boolean;
 }
 
@@ -153,12 +167,7 @@ export function HoursCalendar({
                 ))}
             </ol>
             {chosen ? (
-                <DayDetails
-                    cell={chosen}
-                    today={today}
-                    todayLabel={messages["calendar.today"]}
-                    eventsLabel={messages["calendar.events"]}
-                />
+                <DayDetails cell={chosen} today={today} messages={messages} />
             ) : null}
         </div>
     );
@@ -169,12 +178,9 @@ function selectable(cell: CalendarCell): boolean {
     return cell.status !== "none" || !!cell.events?.length;
 }
 
-/** What's on: the source's name for the day, then the site's events. */
+/** What's on: the site's events that day. */
 function eventNames(cell: CalendarCell): string[] {
-    return [
-        ...(cell.event ? [cell.event] : []),
-        ...(cell.events ?? []).map((event) => event.title),
-    ];
+    return (cell.events ?? []).map((event) => event.title);
 }
 
 function Day({
@@ -239,26 +245,23 @@ function Day({
 function DayDetails({
     cell,
     today,
-    todayLabel,
-    eventsLabel,
+    messages,
 }: {
     cell: CalendarCell;
     today: string;
-    todayLabel: string;
-    eventsLabel: string;
+    messages: CalendarMessages;
 }) {
     return (
         <div className="mtn-calendar__details" data-status={cell.status}>
             <p className="mtn-calendar__details-date">
-                {cell.date === today ? todayLabel : cell.label}
+                {cell.date === today ? messages["calendar.today"] : cell.label}
             </p>
             <p className="mtn-calendar__details-summary">{cell.summary}</p>
-            {cell.event ? (
-                <p className="mtn-calendar__details-event">{cell.event}</p>
-            ) : null}
             {cell.events?.length ? (
-                <div className="mtn-calendar__events">
-                    <p className="mtn-calendar__events-label">{eventsLabel}</p>
+                <div className="mtn-calendar__group mtn-calendar__events">
+                    <p className="mtn-calendar__group-label">
+                        {messages["calendar.events"]}
+                    </p>
                     <ul>
                         {cell.events.map((event) => (
                             <li key={event.href}>
@@ -269,16 +272,43 @@ function DayDetails({
                     </ul>
                 </div>
             ) : null}
-            {cell.amenities?.length ? (
-                <dl className="mtn-calendar__amenities">
-                    {cell.amenities.map((amenity) => (
-                        <div key={amenity.id}>
-                            <dt>{amenity.name}</dt>
-                            <dd>{amenity.hours}</dd>
-                        </div>
-                    ))}
-                </dl>
-            ) : null}
+            <DayHours label={messages["hoursPage.lifts"]} items={cell.lifts} />
+            <DayHours
+                label={messages["hoursPage.amenities"]}
+                items={cell.amenities}
+            />
+        </div>
+    );
+}
+
+/** Lifts' or amenities' hours on the chosen day, under their label. */
+function DayHours({
+    label,
+    items,
+}: {
+    label: string;
+    items: CalendarHours[] | undefined;
+}) {
+    if (!items?.length) return null;
+    return (
+        <div className="mtn-calendar__group">
+            <p className="mtn-calendar__group-label">{label}</p>
+            <dl className="mtn-calendar__hours-list">
+                {items.map((item) => (
+                    <div
+                        key={item.id}
+                        data-closed={item.closed ? "" : undefined}
+                    >
+                        <dt>
+                            {item.icon ? (
+                                <LiftIconGlyph icon={item.icon} />
+                            ) : null}
+                            <span>{item.name}</span>
+                        </dt>
+                        <dd>{item.hours}</dd>
+                    </div>
+                ))}
+            </dl>
         </div>
     );
 }

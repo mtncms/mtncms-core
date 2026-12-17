@@ -184,6 +184,9 @@ const keepAManagerOnDelete: CollectionBeforeDeleteHook = async ({
     id,
     req,
 }) => {
+    // The sign-in provider deleted them (`removeSignInUsers()`): it decides
+    // its users' roles, and the next of its managers to sign in is one here.
+    if (req.context[SIGN_IN_CONTEXT]) return;
     const user = (await req.payload.findByID({
         overrideAccess: true,
         collection: collection.slug as CollectionSlug,

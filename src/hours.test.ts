@@ -5,11 +5,12 @@ import { translator } from "./i18n/index.ts";
 
 import type { CalendarDay, OpeningSchedule } from "./data/types.ts";
 import { toCalendarDay } from "./mtnmanager/source.ts";
+import { formatWeekdays } from "./render/format.ts";
 import {
     calendarMonths,
     eventsByDay,
     formatShortClock,
-    formatWeekdays,
+    groupBySchedules,
     pickAmenities,
     scheduleDates,
     shownSchedules,
@@ -210,7 +211,6 @@ describe("hours calendar", () => {
                 is_open: true,
                 opens_at: "09:00",
                 closes_at: "16:00",
-                special_event: "Opening day",
                 amenities: [
                     {
                         uuid: "lodge",
@@ -225,13 +225,28 @@ describe("hours calendar", () => {
                         category: "bar",
                     },
                 ],
+                lifts: [
+                    {
+                        uuid: "gondola",
+                        name: "Village Gondola",
+                        number: 1,
+                        lift_type: "gondola",
+                        opens_at: "08:30",
+                        closes_at: "16:30",
+                    },
+                    {
+                        uuid: "tbar",
+                        name: "Glacier T-Bar",
+                        number: 2,
+                        lift_type: "t_bar",
+                    },
+                ],
             })
         ).toEqual({
             date: "2026-12-05",
             open: true,
             hours: { opens: "09:00", closes: "16:00" },
             closure: null,
-            event: "Opening day",
             amenities: [
                 {
                     id: "lodge",
@@ -239,6 +254,14 @@ describe("hours calendar", () => {
                     hours: { opens: "08:30", closes: "16:30" },
                 },
                 { id: "bar", name: "Pub", hours: null },
+            ],
+            lifts: [
+                {
+                    id: "gondola",
+                    name: "Village Gondola",
+                    hours: { opens: "08:30", closes: "16:30" },
+                },
+                { id: "tbar", name: "Glacier T-Bar", hours: null },
             ],
         });
         expect(
@@ -309,8 +332,8 @@ describe("hours calendar", () => {
         expect(months[0]?.offset).toBe(6);
     });
 
-    it("opens on the nearest month outside the season", () => {
-        // Before it, from the current month, opening on the first scheduled.
+    it("opens on the current month outside the season", () => {
+        // Before it, from the current month.
         const before = calendarMonths(days, "2026-09-07", "na", en);
         expect(before.months.map((month) => month.key)).toEqual([
             "2026-09",
@@ -319,9 +342,19 @@ describe("hours calendar", () => {
             "2026-12",
             "2027-01",
         ]);
-        expect(before.initial).toBe(2);
+        expect(before.initial).toBe(0);
         expect(before.months[0]?.cells[0]).toMatchObject({ status: "none" });
-        expect(calendarMonths(days, "2027-05-01", "na", en).initial).toBe(2);
+        // After it, to the current month.
+        const after = calendarMonths(days, "2027-03-08", "na", en);
+        expect(after.months.map((month) => month.key)).toEqual([
+            "2026-11",
+            "2026-12",
+            "2027-01",
+            "2027-02",
+            "2027-03",
+        ]);
+        expect(after.initial).toBe(4);
+        expect(after.months[4]?.cells[7]).toMatchObject({ status: "none" });
         expect(calendarMonths([], "2027-05-01", "na", en).months).toEqual([
             expect.objectContaining({ key: "2027-05" }),
         ]);
@@ -354,10 +387,52 @@ describe("hours calendar", () => {
         });
         expect(cells(false)[0]).toMatchObject({
             status: "none",
-            summary: "No hours set",
+            summary: "Closed",
         });
         expect(cells(true)[27]?.amenities).toEqual([
             { id: "lodge", name: "Summit Lodge", hours: "8:30 AM – 4:30 PM" },
+        ]);
+    });
+
+    it("gives each day its lifts' hours, with their icons", () => {
+        const icon = { path: "M0 0", label: "Gondola" };
+        const [cell] = calendarMonths(
+            [
+                {
+                    date: "2026-11-01",
+                    open: true,
+                    hours: { opens: "09:00", closes: "16:00" },
+                    amenities: [],
+                    lifts: [
+                        {
+                            id: "gondola",
+                            name: "Village Gondola",
+                            hours: { opens: "08:30", closes: "16:30" },
+                        },
+                        { id: "tbar", name: "Glacier T-Bar", hours: null },
+                    ],
+                },
+            ],
+            "2026-11-01",
+            "na",
+            en,
+            new Map(),
+            new Map([["gondola", icon]])
+        ).months[0]!.cells;
+        expect(cell?.lifts).toEqual([
+            {
+                id: "gondola",
+                name: "Village Gondola",
+                hours: "8:30 AM – 4:30 PM",
+                icon,
+            },
+            {
+                id: "tbar",
+                name: "Glacier T-Bar",
+                hours: "Closed",
+                closed: true,
+                icon: undefined,
+            },
         ]);
     });
 });
@@ -466,6 +541,47 @@ describe("events on the hours calendar", () => {
             ],
         });
         expect(cells[1]?.events).toBeUndefined();
+    });
+});
+
+describe("lift hours", () => {
+    const daily = shownSchedules(
+        [
+            schedule(
+                ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday"],
+                "2026-11-20",
+                "2027-04-11"
+            ),
+        ],
+        "2026-12-01"
+    ).schedules;
+    const weekends = shownSchedules(
+        [schedule(["Saturday", "Sunday"], "2026-11-20", "2027-04-11")],
+        "2026-12-01"
+    ).schedules;
+    const later = shownSchedules(
+        [
+            schedule(
+                ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday"],
+                "2026-12-10",
+                "2027-04-11"
+            ),
+        ],
+        "2026-12-01"
+    ).schedules;
+
+    it("puts lifts that keep the same hours on one card, in the lifts' order", () => {
+        const cards = groupBySchedules([
+            { id: "a", name: "A", schedules: daily },
+            { id: "b", name: "B", schedules: weekends },
+            { id: "c", name: "C", schedules: daily },
+            // The same days and times, from a later day.
+            { id: "d", name: "D", schedules: later },
+        ]);
+        expect(
+            cards.map((card) => card.members.map((member) => member.id))
+        ).toEqual([["a", "c"], ["b"], ["d"]]);
+        expect(cards[0]?.schedules).toBe(daily);
     });
 });
 

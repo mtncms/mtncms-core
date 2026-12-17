@@ -118,6 +118,15 @@ const REPORT = {
             },
         ],
         amenity_schedules: [],
+        lift_schedules: [
+            {
+                uuid: "lift-1",
+                name: "Summit Express",
+                number: 1,
+                lift_type: "chair",
+                schedules: [DAILY],
+            },
+        ],
     },
 };
 
@@ -147,6 +156,7 @@ describe("the MtnManager source", () => {
         expect(hours).toHaveLength(1);
         expect(calendar).toHaveLength(1);
         expect(lifts.map((lift) => lift.name)).toEqual(["Summit Express"]);
+        expect(lifts[0]?.schedules).toEqual(hours);
         expect(fetch).toHaveBeenCalledTimes(1);
         const [url] = fetch.mock.calls[0] as unknown as [string];
         expect(new URL(url).pathname).toBe("/api/v1/report");

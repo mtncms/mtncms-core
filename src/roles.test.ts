@@ -9,6 +9,7 @@ import type {
 import { describe, expect, it, vi } from "vitest";
 
 import { hasRole } from "./access.ts";
+import { SIGN_IN_CONTEXT } from "./auth/signIn.ts";
 import {
     emailField,
     roleField,
@@ -282,6 +283,17 @@ describe("keeping a manager", () => {
 
         await expect(remove(1)).rejects.toThrow(/Manage role/);
         await expect(remove(2)).resolves.toBeUndefined();
+
+        // The sign-in provider deleted them: its say, as on roles.
+        const deleted = req(1);
+        deleted.context = { [SIGN_IN_CONTEXT]: true };
+        await expect(
+            beforeDelete({
+                collection: { slug: "users" },
+                id: 1,
+                req: deleted,
+            } as never)
+        ).resolves.toBeUndefined();
     });
 });
 

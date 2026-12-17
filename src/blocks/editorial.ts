@@ -805,8 +805,8 @@ export function createEditorialBlocks(
         ],
     };
 
-    // A hotel's booking form on another page, e.g. a lodging page. Hotels'
-    // own pages have it already.
+    // A hotel's booking form on another page, e.g. a lodging page, or a
+    // button to its booking page. Hotels' own pages have it already.
     const HotelBookingBlock: Block = {
         slug: "hotelBooking",
         interfaceName: "HotelBookingBlock",
@@ -828,7 +828,7 @@ export function createEditorialBlocks(
                 required: true,
                 admin: {
                     description:
-                        "The hotel to book. Its booking engine is set on the amenity, under Hotel booking.",
+                        "The hotel to book, from its booking link in the resort's live data. Shows nothing while it has none.",
                 },
             },
         ],

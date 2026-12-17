@@ -7,5 +7,6 @@ export const EVENT_CATEGORIES = [
     { label: "Lessons and clinics", value: "clinic" },
     { label: "Food and drink", value: "food" },
     { label: "Community", value: "community" },
+    { label: "Promotion", value: "promotion" },
     { label: "Other", value: "other" },
 ];

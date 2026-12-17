@@ -1,31 +1,15 @@
 /**
- * Booking a stay: the booking form's link to a hotel's booking engine.
+ * Booking an amenity, from its booking link in the data source
+ * (`Amenity.bookingUrl`): a plain link, or, to book a stay, a template in
+ * Google Hotel Ads' variables, e.g.
+ * `?arrive=(CHECKINYEAR)-(CHECKINMONTH)-(CHECKINDAY)&nights=(LENGTH)`,
+ * the format booking engines already fill for Google's hotel search. The
+ * booking form fills a template with the guest's stay.
  *
- * Links are templates in Google Hotel Ads' variables, e.g.
- * `?arrive=(CHECKINYEAR)-(CHECKINMONTH)-(CHECKINDAY)&nights=(LENGTH)`:
- * the format booking engines already fill for Google's hotel search, so a
- * hotel's engine can usually say what to use. The engines resorts use most
- * have presets, which only need the booking page's address.
- *
- * Shared by the admin (checking a link) and the form in the browser.
+ * Shared by the server and the form in the browser.
  */
 
 import type { MessageKey } from "../i18n/translator.ts";
-
-export const BOOKING_ENGINES = [
-    { label: "Cloudbeds", value: "cloudbeds" },
-    { label: "Mews", value: "mews" },
-    { label: "SynXis", value: "synxis" },
-    { label: "Another booking engine", value: "custom" },
-] as const;
-
-export type BookingEngine = (typeof BOOKING_ENGINES)[number]["value"];
-
-/** A booking engine and its booking page, as editors set them. */
-export interface BookingSettings {
-    engine?: BookingEngine | string | null;
-    url?: string | null;
-}
 
 /** What the guest chose. */
 export interface Stay {
@@ -35,48 +19,6 @@ export interface Stay {
     adults: number;
     children: number;
 }
-
-const CHECK_IN = "(CHECKINYEAR)-(CHECKINMONTH)-(CHECKINDAY)";
-const CHECK_OUT = "(CHECKOUTYEAR)-(CHECKOUTMONTH)-(CHECKOUTDAY)";
-
-/**
- * Each preset's parameters, from the engine's deep link documentation: the
- * names it reads, and whether they follow the `#` rather than the `?`.
- */
-const PRESETS: Record<
-    Exclude<BookingEngine, "custom">,
-    { params: Record<string, string>; hash?: boolean }
-> = {
-    // https://myfrontdesk.cloudbeds.com/hc/en-us/articles/115004684433
-    cloudbeds: {
-        hash: true,
-        params: {
-            checkin: CHECK_IN,
-            checkout: CHECK_OUT,
-            adults: "(NUM-ADULTS)",
-            kids: "(NUM-CHILDREN)",
-        },
-    },
-    // https://docs.mews.com/booking-engine-guide/booking-engine-standalone/deeplinks
-    mews: {
-        params: {
-            mewsStart: CHECK_IN,
-            mewsEnd: CHECK_OUT,
-            mewsAdultCount: "(NUM-ADULTS)",
-            mewsChildCount: "(NUM-CHILDREN)",
-        },
-    },
-    // As SynXis's own booking pages link to themselves
-    synxis: {
-        params: {
-            arrive: CHECK_IN,
-            depart: CHECK_OUT,
-            adult: "(NUM-ADULTS)",
-            child: "(NUM-CHILDREN)",
-            rooms: "1",
-        },
-    },
-};
 
 /** The variables a template can use, each a number or the language. */
 export const BOOKING_VARIABLES = [
@@ -104,24 +46,18 @@ export function templateVariables(template: string): string[] {
 }
 
 /**
- * Why a link can't be used, in the admin's English, or true. A template
- * has to say when the stay starts and how long it is.
+ * Why a template can't be used, in English, or true. A template has to say
+ * when the stay starts and how long it is.
  */
-export function checkBookingLink({
-    engine,
-    url,
-}: BookingSettings): true | string {
-    const value = url?.trim();
-    if (!value) return true;
-    if (!isHttps(value)) return "Use the booking page's full https:// address.";
-    if (engine !== "custom") return true;
-
-    const variables = templateVariables(value);
+export function checkBookingTemplate(template: string): true | string {
+    if (!isHttps(template))
+        return "Use the booking page's full https:// address.";
+    const variables = templateVariables(template);
     const unknown = variables.filter(
         (name) => !(BOOKING_VARIABLES as readonly string[]).includes(name)
     );
     if (unknown.length) {
-        return "The link has a variable MtnCMS doesn't know. Use the ones listed under the field.";
+        return "The link has a variable MtnCMS doesn't know.";
     }
     const has = (...names: BookingVariable[]) =>
         names.every((name) => variables.includes(name));
@@ -137,32 +73,27 @@ export function checkBookingLink({
     return true;
 }
 
-/**
- * The template for an engine's booking page, or undefined when there's no
- * usable link. A preset's parameters replace any the page's address has
- * already, e.g. dates left in a link copied from a search.
- */
-export function bookingTemplate(
-    settings: BookingSettings | null | undefined
-): string | undefined {
-    const url = settings?.url?.trim();
-    if (!url || checkBookingLink(settings ?? {}) !== true) return undefined;
-    const engine = settings?.engine;
-    if (engine === "custom") return url;
-    const preset = PRESETS[engine as keyof typeof PRESETS];
-    if (!preset) return undefined;
+/** What an amenity's booking link offers guests. */
+export type BookingLink =
+    /** A form for the stay, which fills the template. */
+    | { template: string }
+    /** A button to the booking page. */
+    | { href: string };
 
-    const page = new URL(url);
-    const names = Object.keys(preset.params);
-    for (const name of names) page.searchParams.delete(name);
-    page.hash = "";
-    // Joined by hand: URL would escape the variables' parentheses.
-    const params = Object.entries(preset.params)
-        .map(([name, value]) => `${name}=${value}`)
-        .join("&");
-    const base = page.toString();
-    if (preset.hash) return `${base}#${params}`;
-    return `${base}${page.search ? "&" : "?"}${params}`;
+/**
+ * An amenity's booking link (`Amenity.bookingUrl`): a template the form
+ * fills, or a page to link to as it is. Undefined for none, or one that
+ * isn't usable.
+ */
+export function bookingLink(
+    url: string | null | undefined
+): BookingLink | undefined {
+    const value = url?.trim();
+    if (!value || !isHttps(value)) return undefined;
+    if (!templateVariables(value).length) return { href: value };
+    return checkBookingTemplate(value) === true
+        ? { template: value }
+        : undefined;
 }
 
 /** Which guests the form asks about: what the link can pass on. */

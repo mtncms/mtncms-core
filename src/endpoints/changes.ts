@@ -1,5 +1,6 @@
 import type { Endpoint } from "payload";
 
+import { removeSignInUsers } from "../auth/signIn.ts";
 import type { ChangeReceiver } from "../data/types.ts";
 import { changedTags, facetTag, resortTag } from "../liveCache.ts";
 import { changeLiveVersion } from "../liveVersion.ts";
@@ -17,6 +18,10 @@ import { expireTags } from "../revalidate.ts";
  * its CDN, may still have the old data, or a page this server renders may
  * read a response kept from before the change. Each time it's acted on in
  * full: doing so twice only clears the cache once more.
+ *
+ * Users the source says it deleted are deleted here, when the site signs in
+ * with the source's provider (`removeSignInUsers()`); one already gone is no
+ * error, so a repeat changes nothing.
  */
 export function changesEndpoint(receiver: ChangeReceiver): Endpoint {
     return {
@@ -38,6 +43,29 @@ export function changesEndpoint(receiver: ChangeReceiver): Endpoint {
                     { error: result.error },
                     { status: result.status }
                 );
+            }
+            if (result.removedUsers) {
+                const removed = await removeSignInUsers(
+                    req,
+                    resort,
+                    result.removedUsers
+                ).catch((error: unknown) => {
+                    req.payload.logger.error(
+                        { err: error },
+                        "Deleting the users the data source deleted failed"
+                    );
+                    return undefined;
+                });
+                // Sent again: until then, the user is signed out when the
+                // provider is next asked about them.
+                if (removed === undefined) {
+                    return Response.json(
+                        {
+                            error: "The users couldn't be deleted. Send it again.",
+                        },
+                        { status: 503 }
+                    );
+                }
             }
             const { kinds, facets = [], everything = false } = result;
             const tags = everything

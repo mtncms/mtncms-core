@@ -197,6 +197,11 @@ export interface Lift extends InArea {
     waitMinutes?: number | null;
     /** Today's scheduled hours; null when it has none today. */
     hours?: DailyHours | null;
+    /**
+     * Its weekly hours, current and upcoming, when the resort sets lifts'
+     * own; empty or missing when it doesn't.
+     */
+    schedules?: OpeningSchedule[];
     lengthM?: number | null;
     lengthFt?: number | null;
     verticalRiseM?: number | null;
@@ -361,6 +366,11 @@ export interface Amenity {
     description: string;
     imageUrls: string[];
     /**
+     * Its logo, a transparent PNG apart from its photos, when it has one.
+     * It's for a light background, so it's shown on a light tile.
+     */
+    logoUrl?: string;
+    /**
      * Open or closed now; "on_hold" is closed for now, e.g. for wind.
      * "unknown", or missing, when the source doesn't say.
      */
@@ -371,6 +381,118 @@ export interface Amenity {
     hoursToday?: DailyHours | null;
     /** Opening hours: current ones, then upcoming. */
     schedules: AmenitySchedule[];
+    /**
+     * Where to book it, an https:// link. Either opened as it is, or, for a
+     * place to stay, a template in Google Hotel Ads' variables that the
+     * booking form fills with the guest's stay (`render/booking.ts`).
+     */
+    bookingUrl?: string;
+}
+
+/** A dietary property of a menu item. */
+export const DIETARY_TAGS = [
+    "vegetarian",
+    "vegan",
+    "gluten_free",
+    "dairy_free",
+    "nut_free",
+    "halal",
+    "kosher",
+    "spicy",
+] as const;
+
+export type DietaryTag = (typeof DIETARY_TAGS)[number];
+
+/** The 14 allergens EU law requires restaurants to declare. */
+export const ALLERGENS = [
+    "gluten",
+    "crustaceans",
+    "eggs",
+    "fish",
+    "peanuts",
+    "soybeans",
+    "milk",
+    "tree_nuts",
+    "celery",
+    "mustard",
+    "sesame",
+    "sulphites",
+    "lupin",
+    "molluscs",
+] as const;
+
+export type Allergen = (typeof ALLERGENS)[number];
+
+/**
+ * One of an amenity's menus, in the visitor's language where the source has
+ * it. Either sections of items, or a PDF.
+ */
+export interface Menu {
+    id: string;
+    /** The amenity serving it: an `Amenity`'s `id`. */
+    amenityId: string;
+    name: string;
+    description: string;
+    /** The language it's in, e.g. "fr", when the source says. */
+    language?: string;
+    /** ISO 4217 code the prices are in, e.g. "USD". */
+    currency: string;
+    /** When it's served; empty for whenever the amenity is open. */
+    servedAt: MenuServing[];
+    /** Its season's first and last days, "YYYY-MM-DD", if it has one. */
+    validFrom?: string | null;
+    validUntil?: string | null;
+    /** A structured menu's sections, in order. Empty for a PDF menu. */
+    sections: MenuSection[];
+    /** A PDF menu's file. */
+    pdf?: MenuPdf | null;
+}
+
+/** A time of the week a menu is served, in the resort's time zone. */
+export interface MenuServing {
+    /** e.g. "Monday", as `OpeningSchedule.days`. */
+    days: string[];
+    /** "HH:MM"; `closes` is earlier for a window past midnight. */
+    opens: string;
+    closes: string;
+}
+
+/** A menu's section, e.g. "Starters". */
+export interface MenuSection {
+    id: string;
+    /** Empty for a menu of one unnamed section. */
+    name: string;
+    description: string;
+    items: MenuItem[];
+}
+
+export interface MenuItem {
+    id: string;
+    name: string;
+    description: string;
+    /** In the currency's units, e.g. 18.5; null for none ("market price"). */
+    price: number | null;
+    /** Prices by size, e.g. a glass and a bottle. */
+    variants: { label: string; price: number }[];
+    /** What the item is. */
+    dietary: DietaryTag[];
+    /** What it can be made on request; never one of `dietary`. */
+    dietaryOptions: DietaryTag[];
+    allergens: Allergen[];
+    /** Free-form badges, e.g. "Local". */
+    labels: string[];
+    imageUrl?: string | null;
+    /** A house special. */
+    featured: boolean;
+    soldOut: boolean;
+}
+
+export interface MenuPdf {
+    url: string;
+    /** In bytes. */
+    size?: number;
+    /** The PDF's language, e.g. "en", when the source says. */
+    language?: string;
 }
 
 /** An amenity's weekly hours, like the resort's own. */
@@ -459,10 +581,13 @@ export interface CalendarDay {
     hours?: DailyHours | null;
     /** Why it's closed, when the resort has said. */
     closure?: ClosureReason | null;
-    /** What's on, e.g. "Opening day". */
-    event?: string | null;
     /** Amenities' hours that day; null hours when one is closed. */
     amenities: { id: string; name: string; hours: DailyHours | null }[];
+    /**
+     * Lifts' hours that day, when the resort sets lifts' own, in the
+     * lifts' order; null hours when one is closed.
+     */
+    lifts?: { id: string; name: string; hours: DailyHours | null }[];
 }
 
 /**
@@ -518,6 +643,8 @@ export type Capability =
     | "conditions"
     | "runs"
     | "amenities"
+    /** Amenities' menus. */
+    | "menus"
     | "webcams"
     /** Webcams say when it's dark, with their last daylight image. */
     | "webcamDaylight"
@@ -559,6 +686,8 @@ export interface ResortData {
     getConditions(options?: ConditionsOptions): Promise<ResortConditions>;
     getRuns(): Promise<Run[]>;
     getAmenities(): Promise<Amenity[]>;
+    /** Every amenity's current menus, by amenity, then in its order. */
+    getMenus(): Promise<Menu[]>;
     getWebcams(): Promise<Webcam[]>;
     getTrailMaps(): Promise<TrailMap[]>;
     getParkingLots(): Promise<ParkingLot[]>;
@@ -667,15 +796,16 @@ export interface DataSource {
 
 /**
  * An endpoint the source calls when a resort's data changes, at
- * `/api{path}`. MtnCMS clears what changed from the cache.
+ * `/api{path}`. MtnCMS clears what changed from the cache, and deletes the
+ * users the source deleted.
  */
 export interface ChangeReceiver {
     /** e.g. "/mtnmanager/webhook". */
     path: string;
     /**
      * Checks a request is the source's, for `resort` (the request's site),
-     * and reads what changed, which is cleared. A repeat of one already
-     * acted on can say nothing changed.
+     * and reads what changed, which is cleared, and which users were
+     * deleted. A repeat of one already acted on can say nothing changed.
      */
     receive(request: ChangeRequest, resort: Resort): Promise<ChangeResult>;
 }
@@ -702,6 +832,12 @@ export type ChangeResult =
            * whole site is cleared.
            */
           everything?: boolean;
+          /**
+           * Users the source deleted, as the sign-in provider with this
+           * `issuer` names them (their ID tokens' `sub`). A site that signs
+           * in with that provider deletes the users it made for them.
+           */
+          removedUsers?: { issuer: string; subjects: string[] };
       }
     | { ok: false; status: 400 | 401 | 403 | 404 | 413 | 503; error: string };
 

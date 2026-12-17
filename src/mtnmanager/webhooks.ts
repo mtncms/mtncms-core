@@ -3,6 +3,7 @@ import { createPublicKey, verify } from "crypto";
 import type { ChangeReceiver, ChangeResult } from "../data/types.ts";
 import type { LiveFacet } from "../liveCache.ts";
 import type { Resort } from "../options.ts";
+import { apiBaseUrl } from "./client.ts";
 import {
     ServiceKeysUnavailable,
     type ServiceKey,
@@ -25,6 +26,11 @@ import {
  * resource_types } }`, where `account` is the resort's slug and
  * `resource_types` what changed, as MtnManager's audit log names them
  * (`RESOURCE_TYPES`).
+ *
+ * MtnManager also sends `user.deleted` when one of the resort's users is
+ * deleted: `{ type: "user.deleted", timestamp, data: { account, user } }`,
+ * where `user` is their uuid, the `sub` they sign in to the site with. The
+ * site deletes the user their sign-in made.
  */
 export const WEBHOOK_PATH = "/mtnmanager/webhook";
 
@@ -66,6 +72,7 @@ export const RESOURCE_TYPES: Record<
     parking_lot: ["parkingLots"],
     amenity: ["amenities"],
     amenity_hours: ["amenities"],
+    amenity_menu: ["amenities"],
     operating_hours: ["hours"],
     webcam: ["webcams"],
     trail_map: ["trailMaps"],
@@ -172,11 +179,21 @@ export function signedBy(
     });
 }
 
+export interface MtnManagerChangesOptions {
+    /** The domain resorts' accounts are subdomains of. */
+    apiBaseDomain?: string;
+    /** The time, in ms: a test's own. */
+    now?: () => number;
+}
+
 /** Receives MtnManager's webhooks for each resort's site. */
 export function mtnManagerChanges(
     webhooks: Webhooks | undefined,
     keys: ServiceKeys,
-    now: () => number = Date.now
+    {
+        apiBaseDomain = "mtnmanager.com",
+        now = Date.now,
+    }: MtnManagerChangesOptions = {}
 ): ChangeReceiver {
     return {
         path: WEBHOOK_PATH,
@@ -211,7 +228,11 @@ export function mtnManagerChanges(
             if (!verified) return refused(401, "The signature doesn't match.");
             let message: {
                 type?: unknown;
-                data?: { account?: unknown; resource_types?: unknown } | null;
+                data?: {
+                    account?: unknown;
+                    resource_types?: unknown;
+                    user?: unknown;
+                } | null;
             };
             try {
                 message = JSON.parse(body) as typeof message;
@@ -220,6 +241,23 @@ export function mtnManagerChanges(
             }
             if (message.data?.account !== resort.slug) {
                 return refused(403, "This is another resort's site.");
+            }
+            if (message.type === "user.deleted") {
+                const { user } = message.data;
+                if (typeof user !== "string" || !user) {
+                    return refused(400, "Say which user was deleted.");
+                }
+                // The issuer MtnManager's sign-in has for the resort
+                // (`mtnManagerSignIn()`): the site deletes the user only if
+                // it signs in there.
+                return {
+                    ok: true,
+                    kinds: [],
+                    removedUsers: {
+                        issuer: apiBaseUrl(resort, { apiBaseDomain }),
+                        subjects: [user],
+                    },
+                };
             }
             if (message.type !== "report.changed")
                 return { ok: true, kinds: [] };

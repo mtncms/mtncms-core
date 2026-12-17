@@ -432,6 +432,15 @@ export function createLiveBlocks(
                         },
                     },
                     {
+                        // Each lift's hours, when the resort sets them.
+                        name: "showLiftHours",
+                        type: "checkbox",
+                        defaultValue: false,
+                        admin: {
+                            condition: () => can("lifts"),
+                        },
+                    },
+                    {
                         name: "showAmenityHours",
                         type: "checkbox",
                         defaultValue: false,

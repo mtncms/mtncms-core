@@ -1,31 +1,37 @@
+import type { Amenity } from "../data/types.ts";
 import { cardToneOf } from "../fields/tone.ts";
-import {
-    BOOKING_MESSAGES,
-    bookingTemplate,
-    type BookingSettings,
-} from "./booking.ts";
+import { BOOKING_MESSAGES, bookingLink, type BookingLink } from "./booking.ts";
 import { BookingForm } from "./BookingForm.tsx";
 import type { RenderContext } from "./context.ts";
 import { zone } from "./format.ts";
 import { ImageCard } from "./MediaImage.tsx";
 import { Section } from "./section.tsx";
+import { SiteLink } from "./SiteLink.tsx";
 
-/** An amenity's booking engine, set on the amenity for a hotel. */
-export interface AmenityBooking {
-    booking?: BookingSettings | null;
-}
-
-/** The form, with the page's language and the resort's day. */
+/**
+ * Where to book: the booking form for a stay, or a button to the booking
+ * page, with the page's language and the resort's day.
+ */
 export function Booking({
-    template,
+    link,
+    label,
     context,
 }: {
-    template: string;
+    link: BookingLink;
+    /** The button's text, for a booking page; "Book now" without. */
+    label?: string;
     context: RenderContext;
 }) {
+    if ("href" in link) {
+        return (
+            <SiteLink href={link.href} className="mtn-button">
+                {label || context.t("booking.book")}
+            </SiteLink>
+        );
+    }
     return (
         <BookingForm
-            template={template}
+            template={link.template}
             timeZone={zone(context.settings.timezone)}
             locale={context.locale}
             language={context.language}
@@ -35,23 +41,39 @@ export function Booking({
 }
 
 /**
- * The hotel booking block: an amenity's booking form on another page, e.g. a
- * lodging page. Without the amenity's booking page there's nothing to book,
- * so it shows nothing.
+ * The amenity a document wraps, from the data source, or undefined when it
+ * isn't there (or the source didn't answer).
  */
-export function HotelBooking({
+export async function liveAmenity(
+    id: string | null | undefined,
+    context: Pick<RenderContext, "data">
+): Promise<Amenity | undefined> {
+    if (!id) return undefined;
+    return context.data
+        .getAmenities()
+        .then((amenities) => amenities.find((amenity) => amenity.id === id))
+        .catch(() => undefined);
+}
+
+/**
+ * The hotel booking block: an amenity's booking form on another page, e.g. a
+ * lodging page, or a button to its booking page. Without a booking link in
+ * the data source there's nothing to book, so it shows nothing.
+ */
+export async function HotelBooking({
     block,
     context,
 }: {
     block: Record<string, unknown>;
     context: RenderContext;
 }) {
-    const amenity =
+    const doc =
         block.amenity && typeof block.amenity === "object"
-            ? (block.amenity as AmenityBooking)
+            ? (block.amenity as { amenity?: string | null })
             : undefined;
-    const template = bookingTemplate(amenity?.booking);
-    if (!template) return null;
+    const amenity = await liveAmenity(doc?.amenity, context);
+    const link = bookingLink(amenity?.bookingUrl);
+    if (!link) return null;
 
     const heading =
         typeof block.heading === "string" && block.heading
@@ -64,12 +86,13 @@ export function HotelBooking({
                 <div
                     className="mtn-booking-panel"
                     data-tone={cardToneOf(block)}
+                    data-link={"href" in link ? "" : undefined}
                 >
                     <div className="mtn-booking-panel__text">
                         <h2>{heading}</h2>
                         {body ? <p>{body}</p> : null}
                     </div>
-                    <Booking template={template} context={context} />
+                    <Booking link={link} context={context} />
                 </div>
             </ImageCard>
         </Section>

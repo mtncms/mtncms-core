@@ -36,11 +36,70 @@ export interface CoreMigrationArgs {
     req?: Partial<PayloadRequest>;
 }
 
+/** The events list's tables: the pages' blocks, and their versions'. */
+const EVENTS_LIST_TABLES = [
+    { table: "pages_blocks_events_list", enumPrefix: "enum_pages" },
+    { table: "_pages_v_blocks_events_list", enumPrefix: "enum__pages_v" },
+] as const;
+
+/** The event types an events list could filter by before 0.2. */
+const EVENT_TYPES_BEFORE = [
+    "competition",
+    "music",
+    "family",
+    "clinic",
+    "food",
+    "community",
+    "other",
+];
+
 /**
- * Every helper MtnCMS has shipped, oldest first. A database must have run
- * each one, or have been created after it (see `markCoreMigrations()`).
+ * 0.2: an events list filters by several event types (`categories`) where
+ * it took one (`category`), and events have a Promotion type. Up copies each
+ * list's type into its new list; down keeps the first, unless it's
+ * Promotion, and makes promotions Other, which the old types can hold.
  */
-export const CORE_MIGRATIONS: readonly CoreMigration[] = [];
+export const eventsListCategories: CoreMigration = {
+    id: "0.2/event-types",
+    description:
+        "Copies each events list's event type into its list of event types.",
+    async up(args) {
+        for (const { table, enumPrefix } of EVENTS_LIST_TABLES) {
+            await query(
+                args,
+                `INSERT INTO "${table}_categories" ("order", "parent_id", "value")
+                SELECT 1, "id", "category"::text::"${enumPrefix}_blocks_events_list_categories"
+                FROM "${table}" WHERE "category" IS NOT NULL`
+            );
+        }
+    },
+    async down(args) {
+        const types = EVENT_TYPES_BEFORE.map((type) => `'${type}'`).join(", ");
+        for (const [table, column] of [
+            ["events", "category"],
+            ["_events_v", "version_category"],
+        ]) {
+            await query(
+                args,
+                `UPDATE "${table}" SET "${column}" = 'other' WHERE "${column}"::text NOT IN (${types})`
+            );
+        }
+        for (const { table, enumPrefix } of EVENTS_LIST_TABLES) {
+            await query(
+                args,
+                `UPDATE "${table}" AS list
+                SET "category" = first."value"::text::"${enumPrefix}_blocks_events_list_category"
+                FROM (
+                    SELECT DISTINCT ON ("parent_id") "parent_id", "value"
+                    FROM "${table}_categories"
+                    WHERE "value"::text IN (${types})
+                    ORDER BY "parent_id", "order"
+                ) AS first
+                WHERE first."parent_id" = list."id"`
+            );
+        }
+    },
+};
 
 export const CORE_MIGRATIONS_GLOBAL = "mtncms-migrations";
 
@@ -58,6 +117,12 @@ export const coreMigrationsGlobal: GlobalConfig = {
     access: { read: scoped(() => false), update: scoped(() => false) },
     fields: [{ name: "applied", type: "json", label: "Applied" }],
 };
+
+/**
+ * Every helper MtnCMS has shipped, oldest first. A database must have run
+ * each one, or have been created after it (see `markCoreMigrations()`).
+ */
+export const CORE_MIGRATIONS: readonly CoreMigration[] = [eventsListCategories];
 
 /** Runs a helper's SQL, then records it. */
 export async function runCoreMigration(

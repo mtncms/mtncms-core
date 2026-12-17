@@ -4,6 +4,9 @@ import type {
     CurrentWeather as SdkCurrentWeather,
     FullReport,
     Lift as SdkLift,
+    LiftSchedule,
+    Menu as SdkMenu,
+    MenuItem as SdkMenuItem,
     MtnManagerApi,
     Run as SdkRun,
     Schedule,
@@ -17,6 +20,14 @@ import type {
 
 import { ENTITY_TYPES, entityCapability } from "../data/entities.ts";
 import { safeHtml } from "../data/html.ts";
+import {
+    ALLERGENS,
+    DIETARY_TAGS,
+    type Allergen,
+    type DietaryTag,
+    type Menu,
+    type MenuItem,
+} from "../data/types.ts";
 import type {
     Amenity,
     CalendarDay,
@@ -83,6 +94,7 @@ export function mtnManager(options: MtnManagerSourceOptions = {}): DataSource {
             "conditions",
             "runs",
             "amenities",
+            "menus",
             "webcams",
             "webcamDaylight",
             "trailMaps",
@@ -107,7 +119,8 @@ export function mtnManager(options: MtnManagerSourceOptions = {}): DataSource {
         pushesChanges: (resort) => webhooksOn(options.webhooks, resort),
         changes: mtnManagerChanges(
             options.webhooks,
-            mtnManagerServiceKeys(apiBaseDomain)
+            mtnManagerServiceKeys(apiBaseDomain),
+            { apiBaseDomain }
         ),
         setupUrl: (resort, siteUrl) =>
             mtnManagerSetupUrl(apiBaseUrl(resort, { apiBaseDomain }), siteUrl),
@@ -170,6 +183,7 @@ export function mtnManagerData(
         getRuns: async () => (await report()).runs.map(toRun),
         getAmenities: async () =>
             (await api.getAmenities(request)).map(toAmenity),
+        getMenus: async () => (await api.getMenus(request)).map(toMenu),
         getWebcams: async () =>
             (await api.getWebcams(request)).map((webcam) =>
                 toWebcam(webcam, baseUrl)
@@ -197,7 +211,10 @@ export function mtnManagerData(
         getNews: async () => toNews(await report()),
         getSnowReports: async () => toSnowReports(await report()),
         getWeather: async () => toWeather(await weather()),
-        getLifts: async () => (await report()).lifts.map(toLift),
+        getLifts: async () => {
+            const { lifts, hours } = await report();
+            return lifts.map((lift) => toLift(lift, hours.liftSchedules));
+        },
         getTerrainParks: async () =>
             (await report()).terrainParks.map(toTerrainPark),
         getSummerTrails: async () =>
@@ -455,7 +472,14 @@ function upcomingHours(weather: SdkWeather) {
     );
 }
 
-export function toLift(lift: SdkLift): Lift {
+/** `liftSchedules`: the report's lift hours, when the resort sets them. */
+export function toLift(
+    lift: SdkLift,
+    liftSchedules: readonly LiftSchedule[] = []
+): Lift {
+    const schedules =
+        liftSchedules.find((entry) => entry.uuid === lift.uuid)?.schedules ??
+        [];
     return {
         id: lift.uuid,
         name: lift.name,
@@ -468,6 +492,7 @@ export function toLift(lift: SdkLift): Lift {
             lift.opensAt && lift.closesAt
                 ? { opens: lift.opensAt, closes: lift.closesAt }
                 : null,
+        schedules: schedules.map(toOpeningSchedule),
         lengthM: lift.lengthM,
         lengthFt: lift.lengthFt,
         verticalRiseM: lift.verticalRiseM,
@@ -563,6 +588,7 @@ export function toAmenity(amenity: SdkAmenity): Amenity {
         category: amenity.category,
         description: amenity.description,
         imageUrls: (amenity.images ?? []).map((image) => image.url),
+        ...(amenity.logoUrl && { logoUrl: amenity.logoUrl }),
         status: amenity.status,
         hasHours: amenity.hasOperatingHours,
         hoursToday: dailyHours(amenity),
@@ -574,8 +600,106 @@ export function toAmenity(amenity: SdkAmenity): Amenity {
             ...toOpeningSchedule(schedule),
             inEffect: schedule.inEffect,
         })),
+        ...(amenity.bookingUrl && { bookingUrl: amenity.bookingUrl }),
     };
 }
+
+export function toMenu(menu: SdkMenu): Menu {
+    const units = minorUnits(menu.currency);
+    const price = (cents: number) => cents / 10 ** units;
+    return {
+        id: menu.uuid,
+        amenityId: menu.amenityUuid,
+        name: menu.name,
+        description: menu.description,
+        language: knownLanguage(menu.language),
+        currency: menu.currency,
+        // MtnManager numbers days from Sunday.
+        servedAt: menu.availability.map((window) => ({
+            days: window.days
+                .map((day) => SUNDAY_FIRST[day])
+                .filter((day): day is string => Boolean(day)),
+            opens: window.start,
+            closes: window.end,
+        })),
+        validFrom: menu.validFrom ?? null,
+        validUntil: menu.validUntil ?? null,
+        sections: menu.sections.map((section) => ({
+            id: section.uuid,
+            name: section.name,
+            description: section.description,
+            items: section.items.map((item) => toMenuItem(item, price)),
+        })),
+        pdf: menu.pdf
+            ? {
+                  url: menu.pdf.url,
+                  size: menu.pdf.fileSize,
+                  language: knownLanguage(menu.pdf.language),
+              }
+            : null,
+    };
+}
+
+function toMenuItem(
+    item: SdkMenuItem,
+    price: (cents: number) => number
+): MenuItem {
+    return {
+        id: item.uuid,
+        name: item.name,
+        description: item.description,
+        price: item.price == null ? null : price(item.price),
+        variants: item.variants.map((variant) => ({
+            label: variant.label,
+            price: price(variant.price),
+        })),
+        // Values a newer MtnManager adds are left out until MtnCMS knows them.
+        dietary: item.dietary.filter(isDietaryTag),
+        dietaryOptions: item.dietaryOptions.filter(isDietaryTag),
+        allergens: item.allergens.filter(isAllergen),
+        labels: item.labels,
+        imageUrl: item.imageUrl ?? null,
+        featured: item.featured,
+        soldOut: item.soldOut,
+    };
+}
+
+function isDietaryTag(value: string): value is DietaryTag {
+    return (DIETARY_TAGS as readonly string[]).includes(value);
+}
+
+function isAllergen(value: string): value is Allergen {
+    return (ALLERGENS as readonly string[]).includes(value);
+}
+
+/** The SDK's stand-in for a language it doesn't know isn't one. */
+function knownLanguage(language: string): string | undefined {
+    return /^[a-z]{2}(-[A-Z]{2})?$/.test(language) ? language : undefined;
+}
+
+/** How many decimal places a currency's prices have: 2 for USD, 0 for JPY. */
+export function minorUnits(currency: string): number {
+    try {
+        return (
+            new Intl.NumberFormat("en", {
+                style: "currency",
+                currency,
+            }).resolvedOptions().maximumFractionDigits ?? 2
+        );
+    } catch {
+        return 2;
+    }
+}
+
+const SUNDAY_FIRST = [
+    "Sunday",
+    "Monday",
+    "Tuesday",
+    "Wednesday",
+    "Thursday",
+    "Friday",
+    "Saturday",
+];
 
 export function toOpeningSchedule(schedule: Schedule): OpeningSchedule {
     return {
@@ -598,11 +722,15 @@ export function toCalendarDay(day: SdkCalendarDay): CalendarDay {
             day.closureReason && CLOSURE_REASONS.has(day.closureReason)
                 ? day.closureReason
                 : null,
-        event: day.specialEvent?.trim() || null,
         amenities: (day.amenities ?? []).map((amenity) => ({
             id: amenity.uuid,
             name: amenity.name,
             hours: dailyHours(amenity),
+        })),
+        lifts: (day.lifts ?? []).map((lift) => ({
+            id: lift.uuid,
+            name: lift.name,
+            hours: dailyHours(lift),
         })),
     };
 }

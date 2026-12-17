@@ -686,9 +686,18 @@ export const CORE_BLOCK_EXAMPLES = {
     ],
     eventsList: [
         example("Upcoming events", () => ({ limit: 5 })),
-        example("Music only", () => ({ category: "music", limit: 5 })),
-        example("A category with none: empty", () => ({
-            category: "competition",
+        example("Music only", () => ({ categories: ["music"], limit: 5 })),
+        example("Music and family", () => ({
+            categories: ["music", "family"],
+            limit: 5,
+        })),
+        example("Promotions", () => ({
+            heading: "Deals",
+            categories: ["promotion"],
+            limit: 5,
+        })),
+        example("A type with none: empty", () => ({
+            categories: ["other"],
             limit: 5,
         })),
         example("Every event", () => ({ limit: 50, tone: "surface" })),
@@ -824,7 +833,12 @@ export const CORE_BLOCK_EXAMPLES = {
         example("Calendar without events", () => ({
             showCalendarEvents: false,
         })),
+        example("Lifts' hours", () => ({ showLiftHours: true })),
         example("Every amenity's hours", () => ({ showAmenityHours: true })),
+        example("Lifts' and amenities' hours", () => ({
+            showLiftHours: true,
+            showAmenityHours: true,
+        })),
         example("Chosen amenities, light background", () => ({
             tone: "surface",
             showAmenityHours: true,

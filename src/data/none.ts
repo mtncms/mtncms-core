@@ -23,6 +23,7 @@ const NO_DATA: ResortData = {
     getConditions: unavailable,
     getRuns: unavailable,
     getAmenities: unavailable,
+    getMenus: unavailable,
     getWebcams: unavailable,
     getTrailMaps: unavailable,
     getParkingLots: unavailable,

@@ -57,10 +57,12 @@ export const EventsListBlock: Block = {
             localized: true,
         },
         {
-            name: "category",
+            name: "categories",
             type: "select",
+            label: "Event types",
+            hasMany: true,
             options: EVENT_CATEGORIES,
-            admin: { description: "Leave empty to show every category." },
+            admin: { description: "Leave empty to show every type." },
         },
         {
             name: "limit",

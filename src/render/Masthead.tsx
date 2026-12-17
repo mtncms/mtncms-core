@@ -18,15 +18,26 @@ export function Masthead({ children }: { children: React.ReactNode }) {
         const group = ref.current;
         const header = group?.querySelector<HTMLElement>(".mtn-header");
         if (!group || !header) return;
-        const place = () =>
+        // The header's height for the page, so what sticks under it (a
+        // detail page's card) clears it.
+        const root = document.documentElement;
+        const place = () => {
             group.style.setProperty(
                 "--mtn-masthead-offset",
                 `${-header.offsetTop}px`
             );
+            root.style.setProperty(
+                "--mtn-header-height",
+                `${header.offsetHeight}px`
+            );
+        };
         place();
         const observer = new ResizeObserver(place);
         observer.observe(group);
-        return () => observer.disconnect();
+        return () => {
+            observer.disconnect();
+            root.style.removeProperty("--mtn-header-height");
+        };
     }, []);
 
     return (

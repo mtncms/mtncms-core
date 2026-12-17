@@ -662,6 +662,64 @@ async function seedContent({
         startsAt: inDays(-40, 9),
         endsAt: inDays(-40, 15),
     });
+    // Repeating: their first dates go in `startsAt` when they're saved.
+    await event({
+        title: "Weekly race league, Tuesdays and Thursdays",
+        slug: "race-league",
+        category: "competition",
+        repeats: true,
+        repeat: {
+            frequency: "weekly",
+            weekdays: ["tuesday", "thursday"],
+            startTime: "18:00",
+            endTime: "20:00",
+            from: inDays(-7, 12),
+            until: inDays(90, 12),
+            skip: [{ date: inDays(14, 12) }],
+        },
+    });
+    await event({
+        title: "Moonlight snowshoe, the first Saturday of every month, ends after midnight",
+        slug: "moonlight-snowshoe",
+        category: "community",
+        repeats: true,
+        repeat: {
+            frequency: "monthly",
+            week: "first",
+            weekdays: ["saturday"],
+            startTime: "21:30",
+            endTime: "00:30",
+            from: inDays(-60, 12),
+        },
+    });
+    await event({
+        title: "Family fun day, the last Sunday of every month, all day",
+        slug: "family-fun-day",
+        category: "family",
+        allDay: true,
+        repeats: true,
+        repeat: {
+            frequency: "monthly",
+            week: "last",
+            weekdays: ["sunday"],
+            from: inDays(3, 12),
+        },
+    });
+
+    await event({
+        title: "Buddy lift ticket Mondays, a promotion",
+        slug: "buddy-mondays",
+        category: "promotion",
+        summary: "Two lift tickets for the price of one, every Monday.",
+        allDay: true,
+        repeats: true,
+        repeat: {
+            frequency: "weekly",
+            weekdays: ["monday"],
+            from: inDays(-14, 12),
+            until: inDays(120, 12),
+        },
+    });
 
     await create("products", {
         title: "Midweek pass",
@@ -860,10 +918,6 @@ async function seedContent({
             summary: "Ski-in, ski-out rooms with a booking form on the page.",
             content: richText(LOREM, LOREM),
             link: c.url("Call the front desk", "tel:+14065550123"),
-            booking: {
-                engine: "cloudbeds",
-                url: "https://hotels.cloudbeds.com/reservation/AbC123",
-            },
             layout: [
                 {
                     blockType: "quote",
@@ -906,6 +960,14 @@ async function seedContent({
     const daycare = amenityDocs.get("daycare");
     if (daycare !== undefined) {
         await update("amenities", daycare, { showHours: false });
+    }
+    // Text without a link: the button goes to its booking page from the
+    // source, with this text.
+    const skiSchool = amenityDocs.get("ski_school");
+    if (skiSchool !== undefined) {
+        await update("amenities", skiSchool, {
+            link: { label: "Book a lesson", type: "custom" },
+        });
     }
 }
 

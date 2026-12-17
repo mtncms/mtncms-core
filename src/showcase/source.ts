@@ -8,6 +8,9 @@ import type {
     EntityOption,
     EntityType,
     Lift,
+    Menu,
+    MenuItem,
+    OpeningSchedule,
     ParkingLot,
     ResortConditions,
     ResortData,
@@ -91,6 +94,7 @@ export function showcaseSource({
         "conditions",
         "runs",
         "amenities",
+        "menus",
         "webcams",
         "webcamDaylight",
         "trailMaps",
@@ -130,6 +134,11 @@ function ago(minutes: number): string {
 
 /** Every photo and webcam image is the sample photo, as a data URL. */
 const SAMPLE_PHOTO = `data:image/webp;base64,${SHOWCASE_PHOTO_WEBP}`;
+
+/** The Summit Grill's logo, made up: a peak over its name. */
+const SAMPLE_AMENITY_LOGO = `data:image/svg+xml,${encodeURIComponent(
+    `<svg xmlns="http://www.w3.org/2000/svg" width="240" height="96" viewBox="0 0 240 96"><path fill="#c2410c" d="M8 80 40 24l14 24 10-16 24 48z"/><path fill="#fff" d="m40 24 7 12-7 6-5-4-6 6z"/><text x="100" y="52" fill="#1c1917" font-family="Georgia,serif" font-size="30" font-weight="700">Summit</text><text x="101" y="78" fill="#c2410c" font-family="Arial,sans-serif" font-size="17" font-weight="700" letter-spacing="6">GRILL</text></svg>`
+)}`;
 
 const HOURS = { opens: "09:00", closes: "16:00" };
 
@@ -229,12 +238,13 @@ export function showcaseData(state: ShowcaseState): ResortData {
         getConditions: async (options) => conditions(Boolean(options?.weather)),
         getRuns: async () => runs,
         getAmenities: async () => amenities,
+        getMenus: async () => showcaseMenus(),
         getWebcams: async () => (empty ? [] : showcaseWebcams()),
         getTrailMaps: async () => showcaseTrailMaps(),
         getParkingLots: async () => (empty ? [] : showcaseParking()),
         getHours: async () => (empty ? [] : showcaseSchedules()),
         getCalendar: async () =>
-            empty ? [] : showcaseCalendar(closed, amenities),
+            empty ? [] : showcaseCalendar(closed, amenities, lifts),
         getNews: async () =>
             empty
                 ? null
@@ -283,6 +293,7 @@ function showcaseLifts(state: ShowcaseState): Lift[] {
             status: status("open"),
             waitMinutes: closed ? null : 12,
             hours: closed ? null : { opens: "08:30", closes: "16:30" },
+            schedules: LIFT_SCHEDULES.gondola,
             lengthM: 2400,
             lengthFt: 7874,
             verticalRiseM: 610,
@@ -300,6 +311,7 @@ function showcaseLifts(state: ShowcaseState): Lift[] {
             status: status(summer ? "closed" : "on_hold"),
             waitMinutes: null,
             hours: closed || summer ? null : HOURS,
+            schedules: LIFT_SCHEDULES.daily,
             ...upper,
         },
         {
@@ -309,6 +321,7 @@ function showcaseLifts(state: ShowcaseState): Lift[] {
             highSpeed: false,
             status: status(summer ? "open" : "closed"),
             hours: null,
+            schedules: LIFT_SCHEDULES.weekends,
             ...upper,
         },
         {
@@ -327,10 +340,59 @@ function showcaseLifts(state: ShowcaseState): Lift[] {
             status: status(summer ? "closed" : "open"),
             waitMinutes: summer || closed ? null : 0,
             hours: summer || closed ? null : HOURS,
+            schedules: LIFT_SCHEDULES.daily,
             ...lower,
         },
     ];
 }
+
+/**
+ * Lifts' hours: the gondola's own, two lifts sharing the same daily hours,
+ * one on weekends, and the T-bar without any.
+ */
+const LIFT_SCHEDULES = {
+    gondola: [
+        {
+            days: ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday"],
+            opens: "08:30",
+            closes: "16:30",
+            validFrom: day(-40),
+            validThrough: day(60),
+        },
+        {
+            days: ["Saturday", "Sunday"],
+            opens: "08:00",
+            closes: "17:00",
+            validFrom: day(-40),
+            validThrough: day(60),
+        },
+    ],
+    daily: [
+        {
+            days: [
+                "Monday",
+                "Tuesday",
+                "Wednesday",
+                "Thursday",
+                "Friday",
+                "Saturday",
+                "Sunday",
+            ],
+            ...HOURS,
+            validFrom: day(-40),
+            validThrough: day(60),
+        },
+    ],
+    weekends: [
+        {
+            days: ["Saturday", "Sunday"],
+            opens: "09:30",
+            closes: "15:30",
+            validFrom: day(-40),
+            validThrough: day(60),
+        },
+    ],
+} satisfies Record<string, OpeningSchedule[]>;
 
 function showcaseRuns(closed: boolean): Run[] {
     const run = (
@@ -678,6 +740,7 @@ function showcaseAmenities(closed: boolean): Amenity[] {
             "Burgers and chili with the best view on the mountain.",
             {
                 imageUrls: [SAMPLE_PHOTO, SAMPLE_PHOTO],
+                logoUrl: SAMPLE_AMENITY_LOGO,
                 hoursToday: closed ? null : { opens: "11:00", closes: "15:00" },
             }
         ),
@@ -698,13 +761,20 @@ function showcaseAmenities(closed: boolean): Amenity[] {
             "Slopeside Hotel",
             "hotel",
             "Ski-in, ski-out rooms steps from the gondola, with a hot tub.",
-            { imageUrls: [SAMPLE_PHOTO], hasHours: false }
+            {
+                imageUrls: [SAMPLE_PHOTO],
+                hasHours: false,
+                bookingUrl:
+                    "https://hotels.example.com/reservation/slopeside#checkin=(CHECKINYEAR)-(CHECKINMONTH)-(CHECKINDAY)&nights=(LENGTH)&adults=(NUM-ADULTS)&kids=(NUM-CHILDREN)",
+            }
         ),
         amenity(
             ids.ski_school,
             "Ski & Ride School",
             "ski_school",
-            "Lessons for every age and level."
+            "Lessons for every age and level.",
+            // A plain booking link: a button, not a form.
+            { bookingUrl: "https://shop.example.com/lessons" }
         ),
         amenity(
             ids.rental_shop,
@@ -886,13 +956,14 @@ function showcaseSchedules() {
 
 function showcaseCalendar(
     closed: boolean,
-    amenities: Amenity[]
+    amenities: Amenity[],
+    lifts: Lift[]
 ): CalendarDay[] {
     const kept = amenities.filter((amenity) => amenity.hasHours).slice(0, 3);
     return Array.from({ length: 28 }, (_, index): CalendarDay => {
         const date = day(index);
         if (closed && index < 12) {
-            return { date, open: false, amenities: [] };
+            return { date, open: false, amenities: [], lifts: [] };
         }
         const closure =
             index === 3
@@ -901,6 +972,9 @@ function showcaseCalendar(
                   ? "extreme_cold"
                   : undefined;
         const open = !closure;
+        const weekend = [0, 6].includes(
+            new Date(`${date}T12:00:00Z`).getUTCDay()
+        );
         return {
             date,
             open,
@@ -910,14 +984,6 @@ function showcaseCalendar(
                     : HOURS
                 : null,
             closure: closure ?? null,
-            event:
-                closed && index === 12
-                    ? "Opening day"
-                    : index === 5
-                      ? "Night skiing"
-                      : index === 14
-                        ? "Slush Cup"
-                        : null,
             amenities: kept.map((amenity, n) => ({
                 id: amenity.id,
                 name: amenity.name,
@@ -926,6 +992,224 @@ function showcaseCalendar(
                         ? { opens: "08:00", closes: "16:00" }
                         : null,
             })),
+            // Lifts with hours, the Ridge Quad's on weekends only.
+            lifts: lifts
+                .filter((lift) => lift.schedules?.length)
+                .map((lift) => ({
+                    id: lift.id,
+                    name: lift.name,
+                    hours:
+                        !open || (lift.id === "lift-ridge" && !weekend)
+                            ? null
+                            : lift.id === "lift-gondola"
+                              ? { opens: "08:30", closes: "16:30" }
+                              : HOURS,
+                })),
         };
     });
+}
+
+/**
+ * Menus: the grill's two, sections of items with every kind of detail, the
+ * coffee bar's one unnamed section, and the bar's PDF.
+ */
+export function showcaseMenus(): Menu[] {
+    const ids = SHOWCASE_IDS.amenities;
+    let next = 0;
+    const item = (
+        name: string,
+        price: number | null,
+        extra: Partial<MenuItem> = {}
+    ): MenuItem => ({
+        id: `menu-item-${++next}`,
+        name,
+        description: "",
+        price,
+        variants: [],
+        dietary: [],
+        dietaryOptions: [],
+        allergens: [],
+        labels: [],
+        imageUrl: null,
+        featured: false,
+        soldOut: false,
+        ...extra,
+    });
+    const menu = (
+        id: string,
+        amenityId: string,
+        name: string,
+        extra: Partial<Menu> = {}
+    ): Menu => ({
+        id,
+        amenityId,
+        name,
+        description: "",
+        language: "en",
+        currency: "USD",
+        servedAt: [],
+        validFrom: null,
+        validUntil: null,
+        sections: [],
+        pdf: null,
+        ...extra,
+    });
+    const everyDay = [
+        "Monday",
+        "Tuesday",
+        "Wednesday",
+        "Thursday",
+        "Friday",
+        "Saturday",
+        "Sunday",
+    ];
+    return [
+        menu("menu-grill-lunch", ids.restaurant, "Lunch", {
+            description: "Ordered at the counter, brought to your table.",
+            servedAt: [{ days: everyDay, opens: "11:00", closes: "15:00" }],
+            sections: [
+                {
+                    id: "section-starters",
+                    name: "Starters",
+                    description: "",
+                    items: [
+                        item("Green chile stew", 9, {
+                            description:
+                                "Roasted Hatch chiles, potatoes and pork, with a warm tortilla.",
+                            dietaryOptions: ["vegetarian"],
+                            dietary: ["spicy", "gluten_free"],
+                        }),
+                        item("Loaded fries", 11.5, {
+                            description:
+                                "Cheddar, bacon, scallions and sour cream.",
+                            allergens: ["milk"],
+                        }),
+                        item("Soup of the day", null, {
+                            description: "Ask at the counter.",
+                        }),
+                    ],
+                },
+                {
+                    id: "section-mains",
+                    name: "Mains",
+                    description: "Served with fries or a side salad.",
+                    items: [
+                        item("Bison burger", 18.5, {
+                            description:
+                                "Cheddar, caramelized onions, brioche bun.",
+                            featured: true,
+                            labels: ["Local"],
+                            imageUrl: SAMPLE_PHOTO,
+                            allergens: ["gluten", "milk", "eggs"],
+                        }),
+                        item("Summit chili", 14, {
+                            description:
+                                "Three-bean chili with cornbread. Ask for it vegan.",
+                            dietary: ["gluten_free"],
+                            dietaryOptions: ["vegan"],
+                        }),
+                        item("Fish tacos", 16, {
+                            description:
+                                "Beer-battered cod, cabbage, lime crema.",
+                            allergens: ["fish", "gluten", "milk"],
+                            soldOut: true,
+                        }),
+                        item("Harvest bowl", 15, {
+                            description:
+                                "Farro, roasted squash, kale and tahini.",
+                            dietary: ["vegan", "dairy_free"],
+                            allergens: ["gluten", "sesame"],
+                            labels: ["New"],
+                        }),
+                    ],
+                },
+                {
+                    id: "section-drinks",
+                    name: "Drinks",
+                    description: "",
+                    items: [
+                        item("Local IPA", null, {
+                            variants: [
+                                { label: "Pint", price: 8 },
+                                { label: "Pitcher", price: 26 },
+                            ],
+                            allergens: ["gluten"],
+                        }),
+                        item("House red", null, {
+                            variants: [
+                                { label: "Glass", price: 11 },
+                                { label: "Bottle", price: 42 },
+                            ],
+                            allergens: ["sulphites"],
+                        }),
+                        item("Fountain drinks", 3.5),
+                    ],
+                },
+            ],
+        }),
+        menu("menu-grill-apres", ids.restaurant, "Après", {
+            servedAt: [
+                {
+                    days: ["Friday", "Saturday", "Sunday"],
+                    opens: "15:00",
+                    closes: "18:00",
+                },
+            ],
+            validUntil: day(100),
+            sections: [
+                {
+                    id: "section-apres",
+                    name: "",
+                    description: "",
+                    items: [
+                        item("Nachos to share", 16, {
+                            dietary: ["vegetarian", "gluten_free"],
+                            allergens: ["milk"],
+                        }),
+                        item("Pretzel and beer cheese", 12, {
+                            allergens: ["gluten", "milk", "mustard"],
+                        }),
+                    ],
+                },
+            ],
+        }),
+        menu("menu-espresso", ids.coffee, "Coffee & pastries", {
+            sections: [
+                {
+                    id: "section-coffee",
+                    name: "",
+                    description: "",
+                    items: [
+                        item("Latte", null, {
+                            variants: [
+                                { label: "Small", price: 4.5 },
+                                { label: "Large", price: 5.5 },
+                            ],
+                            dietaryOptions: ["vegan"],
+                            allergens: ["milk"],
+                        }),
+                        item("Drip coffee", 3),
+                        item("Almond croissant", 5, {
+                            allergens: ["gluten", "milk", "eggs", "tree_nuts"],
+                            featured: true,
+                        }),
+                    ],
+                },
+            ],
+        }),
+        menu("menu-bar-drinks", ids.bar, "Drinks", {
+            pdf: {
+                url: "https://example.com/menus/apres-bar-drinks.pdf",
+                size: 284_000,
+                language: "en",
+            },
+        }),
+        menu("menu-bar-food", ids.bar, "Bar snacks", {
+            pdf: {
+                url: "https://example.com/menus/apres-bar-snacks.pdf",
+                size: 1_350_000,
+                language: "en",
+            },
+        }),
+    ];
 }

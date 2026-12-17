@@ -17,6 +17,8 @@ import { fr } from "./i18n/admin/fr.ts";
 import { it as italian } from "./i18n/admin/it.ts";
 import { mtnManagerSignIn } from "./mtnmanager/signIn.ts";
 import { mtnCMS } from "./plugin.ts";
+import { formatClock } from "./render/format.ts";
+import { CLOCK_TIMES } from "./render/recurrence.ts";
 
 /** The plugin's config, as `defineMtnConfig` builds it, for `locale`. */
 function adminConfig(locale?: string, dataSource?: null) {
@@ -91,6 +93,10 @@ describe("the admin's dictionaries", () => {
 
     it("have no labels the configs don't use", () => {
         const used = translated([adminConfig(), adminConfig(undefined, null)]);
+        // An event's times, which each language's clock writes, untranslated.
+        for (const time of CLOCK_TIMES) {
+            used.delete(formatClock(time, "en-US"));
+        }
         expect([...used].sort()).toEqual([...LABELS].sort());
     });
 

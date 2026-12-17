@@ -1,17 +1,27 @@
 # Trusted packages allowed to run install/build scripts (pnpm blocks these by
 # default). esbuild is used by tsx/vitest.
 allowBuilds:
-    esbuild: true
-    unrs-resolver: true
+  esbuild: true
+  unrs-resolver: true
+
+minimumReleaseAgeExclude:
+  - '@payloadcms/db-postgres@4.0.0-beta.15'
+  - '@payloadcms/drizzle@4.0.0-beta.15'
+  - '@payloadcms/graphql@4.0.0-beta.15'
+  - '@payloadcms/live-preview-react@4.0.0-beta.15'
+  - '@payloadcms/live-preview@4.0.0-beta.15'
+  - '@payloadcms/next@4.0.0-beta.15'
+  - '@payloadcms/plugin-cloud-storage@4.0.0-beta.15'
+  - '@payloadcms/plugin-redirects@4.0.0-beta.15'
+  - '@payloadcms/plugin-seo@4.0.0-beta.15'
+  - '@payloadcms/richtext-lexical@4.0.0-beta.15'
+  - '@payloadcms/storage-s3@4.0.0-beta.15'
+  - '@payloadcms/transformer-sharp@4.0.0-beta.15'
+  - '@payloadcms/translations@4.0.0-beta.15'
+  - '@payloadcms/ui@4.0.0-beta.15'
+  - payload@4.0.0-beta.15
 
 # Patched versions of transitive dependencies with security advisories,
 # until the packages that bring them in update.
 overrides:
-    "dompurify@<3.4.16": "^3.4.16"
-
-# Payload's reorder endpoint finds the neighbouring document without the
-# request, so on a deployment serving several resorts the resort guard
-# can't place it and refuses the reorder. Remove once Payload passes `req`
-# there (`src/leak.test.ts`'s reorder test checks).
-patchedDependencies:
-    payload@4.0.0-beta.12: patches/payload@4.0.0-beta.12.patch
+  "dompurify@<3.4.16": "^3.4.16"

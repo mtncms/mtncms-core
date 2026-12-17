@@ -610,6 +610,47 @@ async function signOutEverywhere(payload: Payload, user: StoredUser) {
     });
 }
 
+/**
+ * Deletes the users the sign-in made for `subjects` on `resort`'s site, once
+ * the data source says the provider deleted them
+ * (`ChangeResult.removedUsers`). Only on a site that signs in with `issuer`:
+ * another provider's users are other people. Deleted rather than signed out,
+ * so someone invited again, with a new `sub`, can sign in with their email,
+ * and an account nobody manages can't be taken over with a password reset.
+ * Returns how many were deleted.
+ */
+export async function removeSignInUsers(
+    req: PayloadRequest,
+    resort: Resort,
+    { issuer, subjects }: { issuer: string; subjects: string[] }
+): Promise<number> {
+    const provider = getOptions(req.payload.config).signIn;
+    if (!provider || provider.issuer(resort) !== issuer || !subjects.length) {
+        return 0;
+    }
+    const collection = userCollection(req.payload);
+    const { docs } = await req.payload.find({
+        collection,
+        where: await inResort(req, { externalId: { in: subjects } }),
+        depth: 0,
+        pagination: false,
+        overrideAccess: true,
+        req,
+    });
+    for (const user of docs) {
+        // The provider's say: past the guard that keeps a manager, as its
+        // say on roles is (`keepAManager`).
+        await req.payload.delete({
+            collection,
+            id: user.id,
+            overrideAccess: true,
+            context: { [SIGN_IN_CONTEXT]: true },
+            req,
+        });
+    }
+    return docs.length;
+}
+
 function userCollection(payload: Payload): CollectionSlug {
     return payload.config.admin.user as CollectionSlug;
 }

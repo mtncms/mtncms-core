@@ -1,9 +1,8 @@
-import type { CollectionSlug, Where } from "payload";
+import type { Where } from "payload";
 
 import { cardToneOf } from "../fields/tone.ts";
-import { asLocale } from "../localization.ts";
 import { contentPath } from "../revalidate.ts";
-import { mediaDoc, type MediaDoc, type RenderContext } from "./context.ts";
+import { mediaDoc, type MediaDoc } from "./context.ts";
 import { formatDate, formatEventDates } from "./format.ts";
 import {
     amenityHoursToday,
@@ -13,7 +12,15 @@ import {
 import { amenityIcon, type IconName } from "./icons.tsx";
 import { isLinkUrl } from "./links.ts";
 import { CardPlaceholder, ImageCard, MediaImage } from "./MediaImage.tsx";
-import { PAGE_CARDS } from "./populate.ts";
+import { findPublished } from "./populate.ts";
+import {
+    EVENT_DATES,
+    eventOccurrences,
+    formatRepeat,
+    repeating,
+    upcomingEvents,
+    type EventRepeat,
+} from "./recurrence.ts";
 import type { BlockProps } from "./section.tsx";
 import { Status, statusLabel } from "./snowReport.tsx";
 
@@ -34,38 +41,12 @@ export interface EventDoc {
     startsAt: string;
     endsAt?: string | null;
     allDay?: boolean | null;
+    repeats?: boolean | null;
+    repeat?: EventRepeat | null;
     summary?: string | null;
     location?: string | null;
     amenity?: AmenityDoc | string | number | null;
     image?: MediaDoc | string | number | null;
-}
-
-/**
- * Only published documents: queries run without a user, under access rules.
- * At most `limit`, and not counted: without pagination, a find with no
- * limit returns every document.
- */
-export async function findPublished<T>(
-    context: RenderContext,
-    collection: string,
-    options: {
-        where?: Where;
-        sort?: string;
-        limit: number;
-        select?: Record<string, true>;
-    }
-): Promise<T[]> {
-    const { docs } = await context.payload.find({
-        collection: collection as CollectionSlug,
-        overrideAccess: false,
-        ...context.query,
-        depth: 1,
-        populate: PAGE_CARDS as never,
-        locale: asLocale(context.language),
-        pagination: false,
-        ...options,
-    });
-    return docs as T[];
 }
 
 export function Heading({ text }: { text: unknown }) {
@@ -84,9 +65,7 @@ const NEWS_CARD = {
 const EVENT_CARD = {
     title: true,
     slug: true,
-    startsAt: true,
-    endsAt: true,
-    allDay: true,
+    ...EVENT_DATES,
     summary: true,
     image: true,
 } as const;
@@ -164,21 +143,48 @@ export async function NewsFeed({ block, context }: BlockProps) {
 }
 
 export async function EventsList({ block, context }: BlockProps) {
-    const now = new Date().toISOString();
-    const upcoming: Where = {
-        or: [
-            { startsAt: { greater_than_equal: now } },
-            { endsAt: { greater_than_equal: now } },
+    const now = new Date();
+    const upcoming = upcomingEvents(now);
+    const limit = Number(block.limit) || 5;
+    const { timezone } = context.settings;
+    // None for every type.
+    const categories = Array.isArray(block.categories)
+        ? (block.categories as string[])
+        : [];
+    // Each at its next date: a repeating event's first may be long past,
+    // so sorting by `startsAt` can't pick them. The one-off events come
+    // first in that order, so `limit` of them are enough, past those the
+    // query's margin lets in that are over; every repeating one is read.
+    const where = (more: Where) => ({
+        and: [
+            upcoming,
+            more,
+            ...(categories.length ? [{ category: { in: categories } }] : []),
         ],
-    };
-    const events = await findPublished<EventDoc>(context, "events", {
-        where: block.category
-            ? { and: [upcoming, { category: { equals: block.category } }] }
-            : upcoming,
-        sort: "startsAt",
-        limit: Number(block.limit) || 5,
-        select: EVENT_CARD,
     });
+    const [once, series] = await Promise.all([
+        findPublished<EventDoc>(context, "events", {
+            where: where(repeating(false)),
+            sort: "startsAt",
+            limit: limit + 50,
+            select: EVENT_CARD,
+        }),
+        findPublished<EventDoc>(context, "events", {
+            where: where(repeating(true)),
+            // Newest first: past the cap, the oldest series, most likely
+            // over, are the ones left out.
+            sort: "-startsAt",
+            limit: 200,
+            select: EVENT_CARD,
+        }),
+    ]);
+    // None once it's over.
+    const events = [...once, ...series]
+        .flatMap((event) =>
+            eventOccurrences(event, timezone, { from: now, limit: 1 })
+        )
+        .sort((a, b) => Date.parse(a.startsAt) - Date.parse(b.startsAt))
+        .slice(0, limit);
 
     return (
         <section className="mtn-block" data-block="events-list">
@@ -192,11 +198,16 @@ export async function EventsList({ block, context }: BlockProps) {
                                 contentPath("events", event.slug)
                             )}
                             title={event.title}
-                            meta={formatEventDates(
-                                event,
-                                context.settings.timezone,
-                                context.locale
-                            )}
+                            meta={[
+                                formatEventDates(
+                                    event,
+                                    timezone,
+                                    context.locale
+                                ),
+                                formatRepeat(event, context.t),
+                            ]
+                                .filter(Boolean)
+                                .join(" · ")}
                             text={event.summary}
                             image={event.image}
                             placeholder="calendar"

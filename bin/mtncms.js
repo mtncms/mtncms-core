@@ -5,7 +5,9 @@
  *
  *   mtncms db:sync [--accept-data-loss]    bring the development database up to date
  *   mtncms db:reset                        start the local database over, keeping a backup
- *   mtncms migrate:create <name>           a migration for the schema's changes
+ *   mtncms migrate:create <name> [--file <predefined>]
+ *                                          a migration for the schema's changes, or
+ *                                          a predefined one (@payloadcms/db-postgres/row-ids)
  *   mtncms migrate:check                   fail when a schema change has no migration
  *   mtncms migrate:test [--before|--continue]
  *                                          the newest migration up, down and up again
@@ -56,15 +58,21 @@ function dbReset() {
     return payload(["mtncms:db-reset"], { DATABASE_PUSH: "false" });
 }
 
-function migrateCreate([name]) {
-    if (!name) {
-        console.error("Usage: mtncms migrate:create <name>");
+function migrateCreate([name, ...rest]) {
+    if (!name || name.startsWith("-")) {
+        console.error(
+            "Usage: mtncms migrate:create <name> [--file <predefined migration>]"
+        );
         return 1;
     }
+    // A predefined migration (`--file @payloadcms/db-postgres/row-ids`)
+    // writes what its package says, without comparing the schema, so it
+    // asks nothing.
+    const predefined = rest.includes("--file");
     // When a change could be a rename, Payload asks in the terminal
     // ("created or renamed from another column?"). With no terminal it
     // would wait forever.
-    if (!process.stdin.isTTY || !process.stdout.isTTY) {
+    if (!predefined && (!process.stdin.isTTY || !process.stdout.isTTY)) {
         console.error(
             "migrate:create needs a terminal: it may ask whether a changed field was\n" +
                 "renamed, and nothing could answer here.\n\n" +
@@ -74,7 +82,7 @@ function migrateCreate([name]) {
         return 1;
     }
     return withPostgres(() =>
-        payload(["migrate:create", name, "--skip-empty"], {
+        payload(["migrate:create", name, "--skip-empty", ...rest], {
             DATABASE_URL: POSTGRES_URL,
         })
     );

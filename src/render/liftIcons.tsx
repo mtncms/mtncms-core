@@ -71,6 +71,25 @@ export function liftTypeLabel(
     return t(highSpeed || label);
 }
 
+/** A lift type's icon, as data a client component can draw. */
+export interface LiftIconData {
+    /** The SVG path, on a 24-pixel grid. */
+    path: string;
+    /** What kind of lift it is, e.g. "Quad chair". */
+    label?: string;
+}
+
+/** The lift type's icon and its label; undefined for an unknown type. */
+export function liftIcon(
+    lift: { type: LiftType; highSpeed: boolean; capacity?: number | null },
+    t: Translator
+): LiftIconData | undefined {
+    const path = LIFT_ICONS[lift.type];
+    if (!path) return undefined;
+    const label = liftTypeLabel(lift, t);
+    return label ? { path, label } : { path };
+}
+
 /** The lift type's icon, labeled with the type; nothing for an unknown one. */
 export function LiftIcon({
     lift,
@@ -79,19 +98,22 @@ export function LiftIcon({
     lift: { type: LiftType; highSpeed: boolean; capacity?: number | null };
     t: Translator;
 }) {
-    const path = LIFT_ICONS[lift.type];
-    if (!path) return null;
-    const label = liftTypeLabel(lift, t);
+    const icon = liftIcon(lift, t);
+    return icon ? <LiftIconGlyph icon={icon} /> : null;
+}
+
+/** A lift icon from `liftIcon()`, for client components too. */
+export function LiftIconGlyph({ icon }: { icon: LiftIconData }) {
     return (
         <svg
             className="mtn-icon"
             viewBox="0 0 24 24"
             fill="currentColor"
             role="img"
-            aria-label={label}
+            aria-label={icon.label}
         >
-            {label ? <title>{label}</title> : null}
-            <path d={path} />
+            {icon.label ? <title>{icon.label}</title> : null}
+            <path d={icon.path} />
         </svg>
     );
 }

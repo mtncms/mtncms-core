@@ -262,9 +262,16 @@ describe("sealing", () => {
         const sealed = seal("secret", { a: 1 });
         expect(unseal("secret", sealed)).toEqual({ a: 1 });
         expect(unseal("another", sealed)).toBeUndefined();
-        const changed =
-            sealed.slice(0, -2) + (sealed.endsWith("A") ? "BB" : "AA");
-        expect(unseal("secret", changed)).toBeUndefined();
+        // Change the bytes, not the text: base64url's last character carries
+        // padding bits, so swapping characters can leave the bytes as they were.
+        const bytes = Buffer.from(sealed, "base64url");
+        for (const at of [0, 12, bytes.length - 1]) {
+            const changed = Buffer.from(bytes);
+            changed[at] ^= 1;
+            expect(
+                unseal("secret", changed.toString("base64url"))
+            ).toBeUndefined();
+        }
     });
 });
 

@@ -106,6 +106,8 @@ function uploadSessionsCollection(): CollectionConfig {
             { name: "completedAt", type: "date" },
             { name: "cancelledAt", type: "date" },
             { name: "cleanupCompletedAt", type: "date", index: true },
+            { name: "stagingCleanupDueAt", type: "date", index: true },
+            { name: "stagingCleanupAttempts", type: "number" },
         ],
         graphQL: false,
         lockDocuments: false,

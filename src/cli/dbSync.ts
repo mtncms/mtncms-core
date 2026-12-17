@@ -19,9 +19,16 @@ import { strictObject, z } from "payload";
 import { defineCLICommand } from "payload/cli";
 
 import { commandPayload, MTNCMS_COMMANDS } from "./config.ts";
+import {
+    findRowIDConversion,
+    rowIDConversionSQL,
+    rowTables,
+} from "./rowIDs.ts";
 
 type Adapter = {
     schema: unknown;
+    schemaName?: string;
+    rawTables: Parameters<typeof rowTables>[0];
     drizzle: {
         transaction: (run: (tx: unknown) => Promise<void>) => Promise<void>;
     };
@@ -64,6 +71,8 @@ async function dbSync(
     adapter: Adapter,
     { acceptDataLoss }: { acceptDataLoss: boolean }
 ): Promise<number> {
+    if (!(await convertRowIDs(adapter))) return 1;
+
     const { pushSchema } = await adapter.requireDrizzleKit();
     const plan = await pushSchema(
         adapter.schema,
@@ -100,6 +109,42 @@ async function dbSync(
     }
     console.log("Done. The database matches the config.");
     return 0;
+}
+
+/**
+ * Moves a database push built before Payload 4.0.0-beta.14 to its layout
+ * for array and block rows (see `rowIDs.ts`), which push can't do. Whether
+ * the database is ready for push.
+ */
+async function convertRowIDs(adapter: Adapter): Promise<boolean> {
+    const schema = adapter.schemaName || "public";
+    const query = async (raw: string) =>
+        (
+            (await adapter.execute({ drizzle: adapter.drizzle, raw })) as {
+                rows: Record<string, unknown>[];
+            }
+        ).rows;
+    const conversion = await findRowIDConversion(
+        query,
+        schema,
+        rowTables(adapter.rawTables)
+    );
+    if (!conversion) return true;
+
+    console.log(
+        `Moving ${conversion.tables.length} tables of array and block rows to Payload 4's layout, keeping their rows…`
+    );
+    try {
+        await adapter.drizzle.transaction(async (tx) => {
+            for (const statement of rowIDConversionSQL(schema, conversion)) {
+                await adapter.execute({ drizzle: tx, raw: statement });
+            }
+        });
+    } catch (error) {
+        console.error("Nothing was changed:", error);
+        return false;
+    }
+    return true;
 }
 
 /**

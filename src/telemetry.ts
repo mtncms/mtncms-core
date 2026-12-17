@@ -171,6 +171,7 @@ const RESORT_DATA_READS: Record<keyof ResortData, true> = {
     getConditions: true,
     getRuns: true,
     getAmenities: true,
+    getMenus: true,
     getWebcams: true,
     getTrailMaps: true,
     getParkingLots: true,

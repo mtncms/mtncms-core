@@ -8,9 +8,11 @@ vi.mock("next/cache.js", () => ({
 
 import { generateKeyPairSync, sign, type KeyObject } from "crypto";
 
+import { SIGN_IN_CONTEXT } from "./auth/signIn.ts";
 import { changesEndpoint } from "./endpoints/changes.ts";
 import type { ServiceKey, ServiceKeys } from "./mtnmanager/serviceKeys.ts";
 import { ServiceKeysUnavailable } from "./mtnmanager/serviceKeys.ts";
+import { mtnManagerSignIn } from "./mtnmanager/signIn.ts";
 import { mtnManager } from "./mtnmanager/source.ts";
 import {
     changeOf,
@@ -62,6 +64,7 @@ function webhook({
     privateKey = SIGNING_KEY,
     sentAt = NOW,
     types = ["lift", "parking_lot"],
+    user,
 }: {
     id?: string;
     account?: string;
@@ -69,11 +72,15 @@ function webhook({
     privateKey?: KeyObject;
     sentAt?: number;
     types?: unknown;
+    user?: unknown;
 } = {}) {
     const body = JSON.stringify({
         type,
         timestamp: new Date(sentAt).toISOString(),
-        data: { account, resource_types: types },
+        data:
+            type === "user.deleted"
+                ? { account, user }
+                : { account, resource_types: types },
     });
     const timestamp = Math.floor(sentAt / 1000);
     const headers = new Headers({
@@ -127,7 +134,7 @@ describe("a webhook's signature", () => {
 });
 
 describe("mtnManagerChanges", () => {
-    const receiver = mtnManagerChanges(true, KEYS, () => NOW);
+    const receiver = mtnManagerChanges(true, KEYS, { now: () => NOW });
 
     it("clears what the resource types that changed show", async () => {
         await expect(receiver.receive(webhook(), resort)).resolves.toEqual({
@@ -174,6 +181,45 @@ describe("mtnManagerChanges", () => {
         ).resolves.toEqual({ ok: true, kinds: [] });
     });
 
+    it("names the user MtnManager deleted, and its sign-in's issuer", async () => {
+        await expect(
+            receiver.receive(
+                webhook({ type: "user.deleted", user: "6f1c2a8e" }),
+                resort
+            )
+        ).resolves.toEqual({
+            ok: true,
+            kinds: [],
+            removedUsers: {
+                issuer: "https://summit-peak.mtnmanager.com",
+                subjects: ["6f1c2a8e"],
+            },
+        });
+        const elsewhere = mtnManagerChanges(true, KEYS, {
+            apiBaseDomain: "mtnmanager.dev",
+            now: () => NOW,
+        });
+        await expect(
+            elsewhere.receive(
+                webhook({ type: "user.deleted", user: "6f1c2a8e" }),
+                resort
+            )
+        ).resolves.toMatchObject({
+            removedUsers: { issuer: "https://summit-peak.mtnmanager.dev" },
+        });
+    });
+
+    it("refuses a user.deleted that names no user", async () => {
+        for (const user of [undefined, "", 7]) {
+            await expect(
+                receiver.receive(
+                    webhook({ type: "user.deleted", user }),
+                    resort
+                )
+            ).resolves.toMatchObject({ ok: false, status: 400 });
+        }
+    });
+
     it("refuses another resort's, whatever the event", async () => {
         await expect(
             receiver.receive(
@@ -188,7 +234,7 @@ describe("mtnManagerChanges", () => {
         const rotated = mtnManagerChanges(
             true,
             { get: async () => [KEY], refresh },
-            () => NOW
+            { now: () => NOW }
         );
         await expect(
             rotated.receive(webhook({ privateKey: OTHER.privateKey }), resort)
@@ -201,7 +247,7 @@ describe("mtnManagerChanges", () => {
         const unread = mtnManagerChanges(
             true,
             { get, refresh: get },
-            () => NOW
+            { now: () => NOW }
         );
         await unread.receive(webhook({ sentAt: NOW - 10 * 60 * 1000 }), resort);
         expect(get).not.toHaveBeenCalled();
@@ -238,7 +284,7 @@ describe("mtnManagerChanges", () => {
                 },
                 refresh: async () => [],
             },
-            () => NOW
+            { now: () => NOW }
         );
         await expect(
             unavailable.receive(webhook(), resort)
@@ -249,7 +295,7 @@ describe("mtnManagerChanges", () => {
         const perResort = mtnManagerChanges(
             (site) => site.slug === "summit-peak",
             KEYS,
-            () => NOW
+            { now: () => NOW }
         );
         await expect(
             perResort.receive(webhook({ account: "mont-brume" }), {
@@ -337,7 +383,9 @@ describe("the changes endpoint", () => {
         return { req, onRevalidate, kv };
     }
 
-    const endpoint = changesEndpoint(mtnManagerChanges(true, KEYS, () => NOW));
+    const endpoint = changesEndpoint(
+        mtnManagerChanges(true, KEYS, { now: () => NOW })
+    );
 
     it("expires what changed at once, then tells onRevalidate", async () => {
         const { req, onRevalidate, kv } = request(webhook());
@@ -438,5 +486,107 @@ describe("the changes endpoint", () => {
         const response = await endpoint.handler(req as never);
         expect(response.status).toBe(403);
         expect(expired).toEqual([]);
+    });
+});
+
+describe("a deleted user", () => {
+    const ISSUER = "https://summit-peak.mtnmanager.com";
+    const endpoint = changesEndpoint(
+        mtnManagerChanges(true, KEYS, { now: () => NOW })
+    );
+
+    function request({
+        signIn = mtnManagerSignIn({ clientId: "id", clientSecret: "secret" }),
+        users = [{ id: 4 }],
+        remove = vi.fn(async () => ({})),
+    }: {
+        signIn?: ReturnType<typeof mtnManagerSignIn> | null;
+        users?: { id: number }[];
+        remove?: ReturnType<typeof vi.fn>;
+    } = {}) {
+        const message = webhook({ type: "user.deleted", user: "6f1c2a8e" });
+        const find = vi.fn(async () => ({ docs: users }));
+        const req = {
+            headers: message.headers,
+            text: message.text,
+            context: { resort },
+            payload: {
+                find,
+                delete: remove,
+                logger: { error: vi.fn() },
+                config: {
+                    admin: { user: "users" },
+                    custom: {
+                        mtncms: {
+                            resort: "summit-peak",
+                            signIn: signIn ?? undefined,
+                            cache: { versions: true },
+                        },
+                    },
+                },
+            },
+        };
+        return { req, find, remove };
+    }
+
+    it("is deleted on a site that signs in with MtnManager", async () => {
+        const { req, find, remove } = request();
+        expect((await endpoint.handler(req as never)).status).toBe(204);
+        expect(find).toHaveBeenCalledWith(
+            expect.objectContaining({
+                collection: "users",
+                where: { externalId: { in: ["6f1c2a8e"] } },
+                overrideAccess: true,
+            })
+        );
+        expect(remove).toHaveBeenCalledWith(
+            expect.objectContaining({
+                collection: "users",
+                id: 4,
+                context: { [SIGN_IN_CONTEXT]: true },
+            })
+        );
+        // Nothing the site shows changed.
+        expect(expired).toEqual([]);
+    });
+
+    it("is no error once gone, so a repeat changes nothing", async () => {
+        const { req, remove } = request({ users: [] });
+        expect((await endpoint.handler(req as never)).status).toBe(204);
+        expect(remove).not.toHaveBeenCalled();
+    });
+
+    it("is left alone on a site that signs in elsewhere, or not at all", async () => {
+        const elsewhere = request({
+            signIn: {
+                ...mtnManagerSignIn({ clientId: "id", clientSecret: "secret" }),
+                issuer: () => "https://accounts.example.com",
+            },
+        });
+        expect((await endpoint.handler(elsewhere.req as never)).status).toBe(
+            204
+        );
+        expect(elsewhere.find).not.toHaveBeenCalled();
+
+        const none = request({ signIn: null });
+        expect((await endpoint.handler(none.req as never)).status).toBe(204);
+        expect(none.find).not.toHaveBeenCalled();
+    });
+
+    it("is asked for again when the delete fails", async () => {
+        const { req } = request({
+            remove: vi.fn(async () => {
+                throw new Error("the database is down");
+            }),
+        });
+        expect((await endpoint.handler(req as never)).status).toBe(503);
+    });
+
+    it("comes with the issuer MtnManager's sign-in has", () => {
+        expect(
+            mtnManagerSignIn({ clientId: "id", clientSecret: "s" }).issuer(
+                resort
+            )
+        ).toBe(ISSUER);
     });
 });

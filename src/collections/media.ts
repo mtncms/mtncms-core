@@ -59,7 +59,8 @@ export const ORIGINAL_ONLY_CONTEXT = "mtncmsOriginalOnly";
 
 /**
  * Resizes the media collection's uploads (`IMAGE_SIZES`), except those made
- * with `ORIGINAL_ONLY_CONTEXT`, each file Sharp makes in a span of its own
+ * with `ORIGINAL_ONLY_CONTEXT` (Payload makes no sizes when the main file's
+ * `canTransform` refuses), each file Sharp makes in a span of its own
  * (`sharp small images`). Payload adds the `variants` fields only when
  * a transformer resizes the collection, so it's there on every host,
  * keeping the schema the same everywhere.
@@ -76,40 +77,65 @@ export function mediaTransformer(slug: string): UploadTransformer {
         args.req.context?.[ORIGINAL_ONLY_CONTEXT] === true
             ? false
             : (canTransform?.(args) ?? true);
+    // The main file goes through `transformFile`, each size through
+    // `transformVariant`, a call per size.
     const transformFile = transformer.transformFile;
     if (transformFile) {
-        transformer.transformFile = (args) => {
-            const { kind, imageResizeConfig } = (args.options ?? {}) as {
-                kind?: string;
-                imageResizeConfig?: { name?: string; width?: number };
-            };
-            const size = kind === "size" ? imageResizeConfig : undefined;
-            const name = size?.name ?? "original";
-            return inSpan(
-                `sharp ${name} ${args.collectionSlug}`,
-                {
-                    "db.collection.name": args.collectionSlug,
-                    "mtncms.image.size": name,
-                    ...(size?.width && { "mtncms.image.width": size.width }),
-                    "mtncms.image.type": args.file.type,
-                    "mtncms.image.bytes": args.file.size,
-                },
-                async (span) => {
-                    const result = await transformFile(args);
-                    // "continue": the original, kept as it is.
-                    span.setAttribute("mtncms.image.result", result.status);
-                    if (result.file) {
-                        span.setAttribute(
-                            "mtncms.image.result_bytes",
-                            result.file.size
-                        );
-                    }
-                    return result;
-                }
+        transformer.transformFile = (args) =>
+            sharpSpan(
+                args.collectionSlug,
+                "original",
+                { type: args.file.type, bytes: args.file.size },
+                // "continue": the original, kept as it is.
+                () => transformFile(args)
             );
-        };
+    }
+    const transformVariant = transformer.transformVariant;
+    if (transformVariant) {
+        transformer.transformVariant = (args) =>
+            sharpSpan(
+                args.collectionSlug,
+                args.variantName,
+                {
+                    type: args.originalSource.mimeType,
+                    bytes: args.originalSource.sizeInBytes,
+                },
+                // "skip": a size wider than the original, not made.
+                () => transformVariant(args)
+            );
     }
     return transformer;
+}
+
+/** One file Sharp makes, `size` "original" for the upload's own. */
+function sharpSpan<T extends { status: string; file?: File }>(
+    collectionSlug: string,
+    size: string,
+    input: { type: string; bytes: number },
+    transform: () => Promise<T>
+): Promise<T> {
+    const width = IMAGE_SIZES.find(([name]) => name === size)?.[1];
+    return inSpan(
+        `sharp ${size} ${collectionSlug}`,
+        {
+            "db.collection.name": collectionSlug,
+            "mtncms.image.size": size,
+            ...(width && { "mtncms.image.width": width }),
+            "mtncms.image.type": input.type,
+            "mtncms.image.bytes": input.bytes,
+        },
+        async (span) => {
+            const result = await transform();
+            span.setAttribute("mtncms.image.result", result.status);
+            if (result.file) {
+                span.setAttribute(
+                    "mtncms.image.result_bytes",
+                    result.file.size
+                );
+            }
+            return result;
+        }
+    );
 }
 
 /**

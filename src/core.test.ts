@@ -1078,7 +1078,8 @@ describe("theme", () => {
             shade: "lighter",
         });
         // A light primary is fine for buttons but not for headings and links
-        // on the background, and that pair is checked on the primary.
+        // on the background, and that pair is checked on the primary. What
+        // fails with it (links on cards, too) isn't warned about as well.
         const light = { primaryColor: "#4fa3e0" };
         expect(contrastWarnings("primaryColor", light)).toEqual([
             {
@@ -1103,6 +1104,62 @@ describe("theme", () => {
         ).toEqual([
             { use: "Body text on the background", ratio: expect.any(Number) },
         ]);
+    });
+
+    it("warns about muted text and text on cards that wouldn't read", () => {
+        // Body text just at AA on white: its muted shade, and it on the
+        // cards and Light sections tokens.css mixes, are short of it.
+        const uses = (
+            name: Parameters<typeof contrastWarnings>[0],
+            values: Parameters<typeof contrastWarnings>[1]
+        ) => contrastWarnings(name, values).map((warning) => warning.use);
+        expect(
+            uses("textColor", {
+                backgroundColor: "#ffffff",
+                textColor: "#767676",
+            })
+        ).toEqual([
+            "Muted text on the background",
+            "Body text on cards",
+            "Muted text on cards",
+        ]);
+        // Dark mode's, on its own fields: a gray that reads, muted less so
+        expect(uses("darkTextColor", { darkTextColor: "#9aa4b8" })).toEqual([
+            "Muted text on the background",
+            "Muted text on cards",
+        ]);
+        // Links just at AA on the page, short of it on a Light section
+        expect(
+            uses("primaryColor", {
+                backgroundColor: "#ffffff",
+                primaryColor: "#6f6f9f",
+            })
+        ).toContain("Headings and links on cards");
+        // A section in a color its text only just reads on
+        expect(uses("palette1", { palette1: "#e86a6a" })).toContain(
+            "Muted text and cards on this color"
+        );
+        expect(uses("accentColor", { accentColor: "#0f766e" })).toContain(
+            "Muted text and cards on this color"
+        );
+    });
+
+    it("draws the accent's muted text in its text color", () => {
+        // The default accent's white is 5.2:1 on its cards; muted white
+        // would be 3.3:1, so the default warns without it.
+        expect(contrastWarnings("accentColor", {})).toEqual([]);
+        const tokens = readFileSync(
+            new URL("./render/tokens.css", import.meta.url),
+            "utf8"
+        );
+        // Last, after Increase Contrast's muted text.
+        const rule = tokens.lastIndexOf(
+            '[data-tone="accent"] {\n        --mtn-color-muted: var(--mtn-color-text);'
+        );
+        expect(rule).toBeGreaterThan(
+            tokens.indexOf("@media (prefers-contrast: more)")
+        );
+        expect(tokens.indexOf("--mtn-color-muted:", rule + 50)).toBe(-1);
     });
 
     it("offers every theme color with its default, and tidies typed ones", () => {
@@ -1418,6 +1475,15 @@ describe("theme", () => {
         );
         expect(dark).toMatch(
             /\[data-tone="surface"\]\{[^}]*--mtn-logo-backing:#ffffff;/
+        );
+    });
+
+    it("puts an amenity's logo on the light page's background in dark mode", () => {
+        const dark = themeCss({
+            theme: { darkMode: "device", backgroundColor: "#f4f1ea" },
+        });
+        expect(dark).toMatch(
+            /:root\{[^}]*--mtn-amenity-logo-background:#f4f1ea;--mtn-amenity-logo-padding:var\(--mtn-space-3\);/
         );
     });
 

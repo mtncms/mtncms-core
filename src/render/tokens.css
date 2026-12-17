@@ -117,6 +117,7 @@
            figures */
         --mtn-hours-schedule: var(--mtn-palette-1);
         --mtn-hours-on-schedule: var(--mtn-color-on-palette-1);
+        --mtn-menu-featured: var(--mtn-color-warning);
         /* Powder alerts: the snowfall chosen to be texted at, in the snow
            figures' color */
         --mtn-powder-alerts-amount: var(--mtn-report-snow);
@@ -233,9 +234,29 @@
         --mtn-page-header-space: clamp(32px, 3.5vw, 48px);
         /* Between it and the page's content: less than between sections */
         --mtn-page-header-content-space: clamp(32px, 3.5vw, 48px);
+        /* An amenity's logo over its page's card (atop the text without
+           one). Like the site's logo, it fits in both and keeps its shape.
+           Straight on the page; dark mode puts it on a tile of the light
+           page's background, as logos are made for a light page. */
+        --mtn-amenity-logo-max-height: 96px;
+        --mtn-amenity-logo-max-width: 300px;
+        --mtn-amenity-logo-background: transparent;
+        --mtn-amenity-logo-padding: 0;
         /* The photo gallery's photos */
         --mtn-gallery-height: clamp(220px, 56vw, 560px);
+        /* Darkens the photo under the hero's words, which sit at its
+           bottom, easing out so the top quarter is the photo as is. */
         --mtn-hero-overlay: linear-gradient(
+            to top,
+            rgb(5 14 26 / 0.72) 0%,
+            rgb(5 14 26 / 0.55) 20%,
+            rgb(5 14 26 / 0.3) 40%,
+            rgb(5 14 26 / 0.1) 60%,
+            rgb(5 14 26 / 0) 75%
+        );
+        /* The page header's words fill more of its shorter photo (most of
+           it on a phone), so its overlay reaches the top. */
+        --mtn-page-header-overlay: linear-gradient(
             to top,
             rgb(5 14 26 / 0.78) 0%,
             rgb(5 14 26 / 0.35) 45%,
@@ -269,6 +290,8 @@
             --mtn-page-header-min-height: calc(
                 var(--mtn-hero-min-height) * 0.6
             );
+            --mtn-amenity-logo-max-height: 72px;
+            --mtn-amenity-logo-max-width: 220px;
         }
     }
 
@@ -584,5 +607,13 @@
                 var(--mtn-color-background)
             );
         }
+    }
+
+    /* On the accent, muted text is its text color. An accent is often a
+       mid-tone its text only just reads on, more so on its cards, which
+       are lighter: the default's white is 5.2:1 on one, and muted white
+       3.3:1. After Increase Contrast's, which would mix it again. */
+    [data-tone="accent"] {
+        --mtn-color-muted: var(--mtn-color-text);
     }
 }

@@ -80,21 +80,32 @@ function linearRgb(hex: string): [number, number, number] {
     return [r, g, b];
 }
 
-/** A hex color's OKLCH chroma and hue (in radians). */
-function chromaAndHue(hex: string): { chroma: number; hue: number } {
+/** A hex color in OKLab: lightness, a and b. */
+function oklab(hex: string): [number, number, number] {
     const [r, g, b] = linearRgb(hex);
     const l = Math.cbrt(0.4122214708 * r + 0.5363325363 * g + 0.0514459929 * b);
     const m = Math.cbrt(0.2119034982 * r + 0.6806995451 * g + 0.1073969566 * b);
     const s = Math.cbrt(0.0883024619 * r + 0.2817188376 * g + 0.6299787005 * b);
-    const a = 1.9779984951 * l - 2.428592205 * m + 0.4505937099 * s;
-    const b2 = 0.0259040371 * l + 0.7827717662 * m - 0.808675766 * s;
-    return { chroma: Math.hypot(a, b2), hue: Math.atan2(b2, a) };
+    return [
+        0.2104542553 * l + 0.793617785 * m - 0.0040720468 * s,
+        1.9779984951 * l - 2.428592205 * m + 0.4505937099 * s,
+        0.0259040371 * l + 0.7827717662 * m - 0.808675766 * s,
+    ];
+}
+
+/** A hex color's OKLCH chroma and hue (in radians). */
+function chromaAndHue(hex: string): { chroma: number; hue: number } {
+    const [, a, b] = oklab(hex);
+    return { chroma: Math.hypot(a, b), hue: Math.atan2(b, a) };
 }
 
 /** An OKLCH color as hex, its channels clamped to what sRGB can show. */
 function oklchHex(lightness: number, chroma: number, hue: number): string {
-    const a = chroma * Math.cos(hue);
-    const b = chroma * Math.sin(hue);
+    return oklabHex(lightness, chroma * Math.cos(hue), chroma * Math.sin(hue));
+}
+
+/** An OKLab color as hex, its channels clamped to what sRGB can show. */
+function oklabHex(lightness: number, a: number, b: number): string {
     const l = (lightness + 0.3963377774 * a + 0.2158037573 * b) ** 3;
     const m = (lightness - 0.1055613458 * a - 0.0638541728 * b) ** 3;
     const s = (lightness - 0.0894841775 * a - 1.291485548 * b) ** 3;
@@ -210,7 +221,12 @@ const TEXT_PAIRS: Partial<
 export type ContrastUse =
     | "Text on this color"
     | "Headings and links on the background"
-    | "Body text on the background";
+    | "Body text on the background"
+    | "Muted text on the background"
+    | "Body text on cards"
+    | "Muted text on cards"
+    | "Headings and links on cards"
+    | "Muted text and cards on this color";
 
 export interface ContrastWarning {
     use: ContrastUse;
@@ -265,5 +281,171 @@ export function contrastWarnings(
         const ratio = contrast(color, themeColorOf(values, other.name));
         if (ratio < TEXT_CONTRAST) warnings.push({ use: other.use, ratio });
     }
+    // What tokens.css mixes from the colors, while the pairs above read:
+    // where they don't, these fail with them and fixing them fixes these.
+    if (warnings.length) return warnings;
+    if (pairs.holdsText && own) {
+        // A section in the color: what tokens.css mixes from it
+        const section = colorSection(color, name === "accentColor");
+        const ratio = Math.min(
+            section.mutedOnBackground,
+            section.textOnCards,
+            section.mutedOnCards
+        );
+        if (ratio < TEXT_CONTRAST) {
+            warnings.push({ use: "Muted text and cards on this color", ratio });
+        }
+    }
+    for (const check of CARD_CHECKS[name] ?? []) {
+        const ratio = Math.min(
+            ...pageSections(values, check.dark).map(
+                (section) => section[check.pair]
+            )
+        );
+        if (ratio < TEXT_CONTRAST) warnings.push({ use: check.use, ratio });
+    }
     return warnings;
 }
+
+/**
+ * `amount` (0 to 1) of one color in another, as tokens.css's
+ * `color-mix(in oklab, color amount, base)`.
+ */
+function mix(color: string, amount: number, base: string): string {
+    const from = oklab(base);
+    const to = oklab(color);
+    const [lightness, a, b] = from.map(
+        (channel, i) => channel + (to[i] - channel) * amount
+    );
+    return oklabHex(lightness, a, b);
+}
+
+/**
+ * A card in a colored section (tokens.css's `--mtn-color-raised` on a
+ * tone): its color a little lighter, `oklch(from … l + 0.07 c h)`.
+ */
+function lighter(color: string): string {
+    const [lightness, a, b] = oklab(color);
+    return oklabHex(Math.min(1, lightness + 0.07), a, b);
+}
+
+/** The worst contrast of a section's text, as tokens.css derives it. */
+interface SectionContrast {
+    /** Muted text on the section's own background. */
+    mutedOnBackground: number;
+    /** Text on its cards: the surface and raised ones. */
+    textOnCards: number;
+    /** Muted text on its cards. */
+    mutedOnCards: number;
+    /** Headings and links on its cards. */
+    linksOnCards: number;
+}
+
+/**
+ * A section's contrasts from its background, text, links and raised card
+ * color, mixed as tokens.css's derived colors are: muted text 72% of the
+ * text (or all of it), the surface 5%.
+ */
+function section(
+    background: string,
+    text: string,
+    link: string,
+    raised: string,
+    muted = mix(text, 0.72, background)
+): SectionContrast {
+    const cards = [mix(text, 0.05, background), raised];
+    const worst = (color: string) =>
+        Math.min(...cards.map((card) => contrast(color, card)));
+    return {
+        mutedOnBackground: contrast(muted, background),
+        textOnCards: worst(text),
+        mutedOnCards: worst(muted),
+        linksOnCards: worst(link),
+    };
+}
+
+/**
+ * A section in a theme color, its text and links whichever of white and
+ * dark reads on it. The accent's muted text is its text (tokens.css).
+ */
+function colorSection(color: string, accent: boolean): SectionContrast {
+    const text = readableOn(color);
+    return section(
+        color,
+        text,
+        text,
+        lighter(color),
+        accent ? text : undefined
+    );
+}
+
+/**
+ * The page's sections in light or dark mode: the page, its cards a mix
+ * toward white (light) or the text (dark), and a Light section in it
+ * (`--mtn-color-surface-base`, 9% of the brand color), counted as a card
+ * of the page's.
+ */
+function pageSections(
+    values: Partial<Record<ThemeColorField, unknown>>,
+    dark: boolean
+): SectionContrast[] {
+    const color = (name: ThemeColorField) => themeColorOf(values, name);
+    const background = color(dark ? "darkBackgroundColor" : "backgroundColor");
+    const text = color(dark ? "darkTextColor" : "textColor");
+    const link = color(dark ? "darkPrimaryColor" : "primaryColor");
+    const raised = dark
+        ? mix(text, 0.07, background)
+        : mix(background, 0.3, "#ffffff");
+    const light = mix(link, 0.09, background);
+    const page = section(background, text, link, raised);
+    const inLight = section(light, text, link, lighter(light));
+    return [
+        page,
+        {
+            mutedOnBackground: page.mutedOnBackground,
+            textOnCards: Math.min(contrast(text, light), inLight.textOnCards),
+            mutedOnCards: Math.min(
+                inLight.mutedOnBackground,
+                inLight.mutedOnCards
+            ),
+            linksOnCards: Math.min(contrast(link, light), inLight.linksOnCards),
+        },
+    ];
+}
+
+/**
+ * The page's text on what tokens.css mixes for it, by the field each pair
+ * is checked on: the text color's own and the brand color's, in light and
+ * dark mode.
+ */
+const CARD_CHECKS: Partial<
+    Record<
+        ThemeColorField,
+        { pair: keyof SectionContrast; use: ContrastUse; dark: boolean }[]
+    >
+> = Object.fromEntries(
+    [false, true].flatMap((dark) => [
+        [
+            dark ? "darkTextColor" : "textColor",
+            [
+                {
+                    pair: "mutedOnBackground",
+                    use: "Muted text on the background",
+                    dark,
+                },
+                { pair: "textOnCards", use: "Body text on cards", dark },
+                { pair: "mutedOnCards", use: "Muted text on cards", dark },
+            ],
+        ],
+        [
+            dark ? "darkPrimaryColor" : "primaryColor",
+            [
+                {
+                    pair: "linksOnCards",
+                    use: "Headings and links on cards",
+                    dark,
+                },
+            ],
+        ],
+    ])
+);

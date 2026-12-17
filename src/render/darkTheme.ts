@@ -110,6 +110,10 @@ export function darkModeCss(theme: SiteTheme): string {
         ...FIXED_COLORS.map(([name, dark]) => `${name}:${dark};`),
         // Logos are mostly made for a light background.
         logoBacking,
+        // An amenity's logo, straight on the light page, is on a tile of
+        // that page's background here: it's made for it.
+        `--mtn-amenity-logo-background:${themeColorOf(theme, "backgroundColor")};`,
+        "--mtn-amenity-logo-padding:var(--mtn-space-3);",
     ].join("");
 
     const restored = FIXED_COLORS.map(

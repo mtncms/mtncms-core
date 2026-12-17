@@ -22,12 +22,14 @@ const READS: Record<Exclude<keyof ResortData, "listEntities">, Read> = {
     getConditions: { kind: "report", facets: [] },
     getRuns: { kind: "report", facets: ["runs"] },
     getAmenities: { kind: "report", facets: ["amenities"] },
+    // Shown on amenities' pages, so cleared with them.
+    getMenus: { kind: "report", facets: ["amenities"] },
     getWebcams: { kind: "webcams", facets: ["webcams"] },
     getTrailMaps: { kind: "report", facets: ["trailMaps"] },
     getParkingLots: { kind: "report", facets: ["parkingLots"] },
     getHours: { kind: "report", facets: ["hours"] },
-    // Amenities' hours are on the calendar too.
-    getCalendar: { kind: "report", facets: ["hours", "amenities"] },
+    // Amenities' and lifts' hours are on the calendar too.
+    getCalendar: { kind: "report", facets: ["hours", "amenities", "lifts"] },
     getNews: { kind: "report", facets: ["news"] },
     getSnowReports: { kind: "report", facets: ["snowReports"] },
     getWeather: { kind: "weather", facets: [] },
@@ -104,6 +106,7 @@ export function withLifetimes(data: ResortData, plan: CachePlan): ResortData {
             ),
         getRuns: wrap("getRuns"),
         getAmenities: wrap("getAmenities"),
+        getMenus: wrap("getMenus"),
         getWebcams: wrap("getWebcams"),
         getTrailMaps: wrap("getTrailMaps"),
         getParkingLots: wrap("getParkingLots"),

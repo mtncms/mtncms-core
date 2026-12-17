@@ -184,6 +184,7 @@ export const de: AdminMessages = {
     "Show Regular Hours": "Reguläre Öffnungszeiten anzeigen",
     "Show Calendar": "Kalender anzeigen",
     "Show Calendar Events": "Veranstaltungen im Kalender anzeigen",
+    "Show Lift Hours": "Öffnungszeiten der Bergbahnen anzeigen",
     "Show Amenity Hours": "Öffnungszeiten der Einrichtungen anzeigen",
     Amenities: "Einrichtungen",
     "Which amenities' hours to show, in this order. Leave empty to show every one that keeps hours.":
@@ -237,14 +238,15 @@ export const de: AdminMessages = {
     "Events list": "Veranstaltungsliste",
     "Events lists": "Veranstaltungslisten",
     Category: "Kategorie",
-    "Leave empty to show every category.":
-        "Leer lassen, um alle Kategorien anzuzeigen.",
+    "Event types": "Veranstaltungsarten",
+    "Leave empty to show every type.": "Leer lassen, um alle Arten anzuzeigen.",
     "Race or competition": "Rennen oder Wettkampf",
     "Music and après": "Musik und Après-Ski",
     Family: "Familie",
     "Lessons and clinics": "Kurse und Trainings",
     "Food and drink": "Essen und Trinken",
     Community: "Gemeinschaft",
+    Promotion: "Aktion",
     Other: "Sonstiges",
     "Amenities directory": "Einrichtungsverzeichnis",
     "Amenities directories": "Einrichtungsverzeichnisse",
@@ -341,6 +343,37 @@ export const de: AdminMessages = {
     "Starts At": "Beginn",
     "Ends At": "Ende",
     "All Day": "Ganztägig",
+    Repeats: "Wiederholt sich",
+    Frequency: "Häufigkeit",
+    Starts: "Beginn",
+    Ends: "Ende",
+    "Before the start for one that ends the next day.":
+        "Vor dem Beginn, wenn sie am nächsten Tag endet.",
+    From: "Ab",
+    "Leave empty to keep repeating.":
+        "Leer lassen, um ohne Ende zu wiederholen.",
+    "Every week": "Jede Woche",
+    "Every month": "Jeden Monat",
+    "Week of the month": "Woche im Monat",
+    First: "Erste",
+    Second: "Zweite",
+    Third: "Dritte",
+    Fourth: "Vierte",
+    Last: "Letzte",
+    Days: "Tage",
+    Monday: "Montag",
+    Tuesday: "Dienstag",
+    Wednesday: "Mittwoch",
+    Thursday: "Donnerstag",
+    Friday: "Freitag",
+    Saturday: "Samstag",
+    Sunday: "Sonntag",
+    Until: "Bis",
+    "Skipped dates": "Ausgelassene Termine",
+    "Skipped date": "Ausgelassener Termin",
+    "Days it doesn't happen, e.g. a holiday.":
+        "Tage, an denen sie nicht stattfindet, z. B. ein Feiertag.",
+    Date: "Datum",
     Summary: "Zusammenfassung",
     Resort: "Skigebiet",
     "The amenity's address under /amenities. Leave empty to make one from the title.":
@@ -349,6 +382,8 @@ export const de: AdminMessages = {
         "Wird in Verzeichnissen angezeigt. Leer lassen, um die Beschreibung aus MtnManager zu verwenden.",
     "Leave empty to use the photo from MtnManager.":
         "Leer lassen, um das Foto aus MtnManager zu verwenden.",
+    "Leave the link empty to use the amenity's booking link from MtnManager, with this text in place of Book now.":
+        "Lassen Sie den Link leer, um den Buchungslink der Einrichtung aus MtnManager zu verwenden, mit diesem Text statt „Jetzt buchen“.",
     "Show Hours": "Öffnungszeiten anzeigen",
     "More content": "Weitere Inhalte",
     Program: "Angebot",
@@ -628,15 +663,8 @@ export const de: AdminMessages = {
     "Hotel booking": "Hotelbuchung",
     "Hotel bookings": "Hotelbuchungen",
     "Leave empty for Book your stay.": "Leer lassen für „Aufenthalt buchen“.",
-    "The hotel to book. Its booking engine is set on the amenity, under Hotel booking.":
-        "Das zu buchende Hotel. Seine Buchungsmaschine wird bei der Einrichtung unter Hotelbuchung eingestellt.",
-    "For a place to stay: a booking form on its page. Leave the booking page empty for no form.":
-        "Für eine Unterkunft: ein Buchungsformular auf ihrer Seite. Buchungsseite leer lassen für kein Formular.",
-    "Booking engine": "Buchungsmaschine",
-    "Another booking engine": "Eine andere Buchungsmaschine",
-    "Booking page": "Buchungsseite",
-    "The booking page's address, e.g. https://hotels.cloudbeds.com/reservation/AbC123. For another engine, a link with Google Hotel Ads' variables where the stay goes: (CHECKINYEAR), (CHECKINMONTH), (CHECKINDAY), (LENGTH) or the check-out date's, and (NUM-ADULTS) with (NUM-CHILDREN), or (NUM-GUESTS). Your engine's Google hotel links use the same ones.":
-        "Die Adresse der Buchungsseite, z. B. https://hotels.cloudbeds.com/reservation/AbC123. Für eine andere Buchungsmaschine ein Link mit den Variablen von Google Hotel Ads anstelle des Aufenthalts: (CHECKINYEAR), (CHECKINMONTH), (CHECKINDAY), (LENGTH) oder die des Abreisedatums, und (NUM-ADULTS) mit (NUM-CHILDREN) oder (NUM-GUESTS). Die Google-Hotel-Links Ihrer Buchungsmaschine verwenden dieselben.",
+    "The hotel to book, from its booking link in the resort's live data. Shows nothing while it has none.":
+        "Das zu buchende Hotel, mit seinem Buchungslink aus den Live-Daten des Skigebiets. Ohne Link wird nichts angezeigt.",
     Buttons: "Schaltflächen",
     "The second is the quieter one.": "Die zweite ist die unauffälligere.",
     // Validation messages
@@ -644,6 +672,13 @@ export const de: AdminMessages = {
         "Verwenden Sie Kleinbuchstaben, Ziffern und Bindestriche, z. B. pistenplan.",
     "This address is already taken. Choose another.":
         "Diese Adresse ist bereits vergeben. Wählen Sie eine andere.",
+    "Choose which week of the month.": "Wähle die Woche im Monat.",
+    "Choose how often it repeats.": "Wähle, wie oft sie sich wiederholt.",
+    "Choose at least one day.": "Wähle mindestens einen Tag.",
+    "Choose when it starts.": "Wähle, wann sie beginnt.",
+    "Choose the first day.": "Wähle den ersten Tag.",
+    "The last day must be after the first.":
+        "Der letzte Tag muss nach dem ersten liegen.",
     "Another user already has this email address.":
         "Ein anderer Benutzer hat bereits diese E-Mail-Adresse.",
     '"home" is the home page\'s address. Give this page another one.':
@@ -717,14 +752,6 @@ export const de: AdminMessages = {
         "Geben Sie den Inhalt des Verifizierungs-Tags von Google ein.",
     "Enter the content of Bing's verification tag.":
         "Geben Sie den Inhalt des Verifizierungs-Tags von Bing ein.",
-    "Use the booking page's full https:// address.":
-        "Verwenden Sie die vollständige https://-Adresse der Buchungsseite.",
-    "The link has a variable MtnCMS doesn't know. Use the ones listed under the field.":
-        "Der Link enthält eine Variable, die MtnCMS nicht kennt. Verwenden Sie die unter dem Feld genannten.",
-    "Add the check-in date: (CHECKINYEAR), (CHECKINMONTH) and (CHECKINDAY).":
-        "Fügen Sie das Anreisedatum hinzu: (CHECKINYEAR), (CHECKINMONTH) und (CHECKINDAY).",
-    "Add the length of the stay, (LENGTH), or the check-out date.":
-        "Fügen Sie die Aufenthaltsdauer, (LENGTH), oder das Abreisedatum hinzu.",
 
     // The admin components and the endpoints they call
     "Pick a color": "Farbe wählen",
@@ -738,6 +765,12 @@ export const de: AdminMessages = {
     "Headings and links on the background":
         "Überschriften und Links auf dem Hintergrund",
     "Body text on the background": "Fließtext auf dem Hintergrund",
+    "Muted text on the background": "Gedämpfter Text auf dem Hintergrund",
+    "Body text on cards": "Fließtext auf Karten",
+    "Muted text on cards": "Gedämpfter Text auf Karten",
+    "Headings and links on cards": "Überschriften und Links auf Karten",
+    "Muted text and cards on this color":
+        "Gedämpfter Text und Karten auf dieser Farbe",
     "{use}: {ratio}:1. Aim for at least {aim}:1, with a slightly darker shade.":
         "{use}: {ratio}:1. Ziel ist mindestens {aim}:1, mit einem etwas dunkleren Farbton.",
     "{use}: {ratio}:1. Aim for at least {aim}:1, with a slightly lighter shade.":

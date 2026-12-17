@@ -2,6 +2,8 @@
 
 import { useId, useRef, useState, type ReactNode } from "react";
 
+import { scrollBelowHeader } from "./scroll.ts";
+
 export interface TrailMapTab {
     key: string;
     label: string;
@@ -34,22 +36,7 @@ export function TrailMapTabs({
         setSelected(index);
         const tabs = tabsRef.current;
         if (!tabs) return;
-        const group = document.querySelector<HTMLElement>(".mtn-masthead");
-        const header = group?.querySelector<HTMLElement>(".mtn-header");
-        const position = group && getComputedStyle(group).position;
-        const covered =
-            header && (position === "sticky" || position === "fixed")
-                ? header.offsetHeight
-                : 0;
-        const reduce = matchMedia("(prefers-reduced-motion: reduce)").matches;
-        window.scrollTo({
-            top:
-                tabs.getBoundingClientRect().top +
-                window.scrollY -
-                covered -
-                12,
-            behavior: reduce ? "auto" : "smooth",
-        });
+        scrollBelowHeader(tabs);
     };
 
     return (

@@ -48,6 +48,7 @@ import {
     withRoles,
 } from "./collections/users.ts";
 import { ensureDemoAccount, withDemoGuard, withDemoUsers } from "./demo.ts";
+import { appFeedEndpoint } from "./endpoints/appFeed.ts";
 import { changesEndpoint } from "./endpoints/changes.ts";
 import { entitiesEndpoint } from "./endpoints/entities.ts";
 import { syncAmenitiesEndpoint } from "./endpoints/syncAmenities.ts";
@@ -348,6 +349,7 @@ export const mtnCMS =
                 ...(withPlugins.endpoints ?? []),
                 entitiesEndpoint,
                 syncAmenitiesEndpoint,
+                appFeedEndpoint,
                 ...(options.dataSource.changes
                     ? [changesEndpoint(options.dataSource.changes)]
                     : []),

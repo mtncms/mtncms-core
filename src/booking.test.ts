@@ -3,11 +3,12 @@ import { describe, expect, it } from "vitest";
 import {
     addDays,
     bookingGuests,
-    bookingTemplate,
+    bookingLink,
     bookingUrl,
-    checkBookingLink,
+    checkBookingTemplate,
     todayIn,
 } from "./render/booking.ts";
+import { amenityButton } from "./render/views.tsx";
 
 const stay = { checkIn: "2026-12-30", nights: 3, adults: 2, children: 1 };
 
@@ -20,43 +21,26 @@ describe("booking links", () => {
         );
     });
 
-    it("adds each preset's parameters to the booking page, replacing any it has", () => {
-        const url = (engine: string, page: string) =>
-            bookingUrl(bookingTemplate({ engine, url: page })!, stay, "en");
-        expect(
-            url("cloudbeds", "https://hotels.cloudbeds.com/reservation/AbC123")
-        ).toBe(
-            "https://hotels.cloudbeds.com/reservation/AbC123#checkin=2026-12-30&checkout=2027-01-02&adults=2&kids=1"
-        );
-        expect(
-            url(
-                "mews",
-                "https://app.mews.com/distributor/abc?mewsStart=2025-01-01"
-            )
-        ).toBe(
-            "https://app.mews.com/distributor/abc?mewsStart=2026-12-30&mewsEnd=2027-01-02&mewsAdultCount=2&mewsChildCount=1"
-        );
-        expect(
-            url("synxis", "https://be.synxis.com/?hotel=123&chain=456&adult=4")
-        ).toBe(
-            "https://be.synxis.com/?hotel=123&chain=456&arrive=2026-12-30&depart=2027-01-02&adult=2&child=1&rooms=1"
-        );
+    it("reads a link as a form's template or a page to open", () => {
+        const template =
+            "https://book.example.com/?d=(CHECKINYEAR)-(CHECKINMONTH)-(CHECKINDAY)&n=(LENGTH)";
+        expect(bookingLink(template)).toEqual({ template });
+        expect(bookingLink(" https://book.example.com/lessons ")).toEqual({
+            href: "https://book.example.com/lessons",
+        });
     });
 
-    it("has no template without a usable link", () => {
-        expect(bookingTemplate(undefined)).toBeUndefined();
-        expect(bookingTemplate({ engine: "mews", url: "" })).toBeUndefined();
-        expect(
-            bookingTemplate({ engine: "mews", url: "http://example.com" })
-        ).toBeUndefined();
-        expect(
-            bookingTemplate({ engine: "custom", url: "https://example.com" })
-        ).toBeUndefined();
+    it("has nothing without a usable link", () => {
+        expect(bookingLink(undefined)).toBeUndefined();
+        expect(bookingLink("")).toBeUndefined();
+        expect(bookingLink("http://example.com")).toBeUndefined();
+        expect(bookingLink("example.com")).toBeUndefined();
+        // A template the form can't fill.
+        expect(bookingLink("https://example.com/?n=(LENGTH)")).toBeUndefined();
     });
 
     it("checks a template says when the stay starts and how long it is", () => {
-        const check = (url: string) =>
-            checkBookingLink({ engine: "custom", url });
+        const check = checkBookingTemplate;
         const start =
             "https://example.com/?d=(CHECKINYEAR)(CHECKINMONTH)(CHECKINDAY)";
         expect(check(`${start}&n=(LENGTH)`)).toBe(true);
@@ -69,13 +53,6 @@ describe("booking links", () => {
             /doesn't know/
         );
         expect(check("example.com")).toMatch(/https/);
-        // A preset's page needs no variables.
-        expect(
-            checkBookingLink({
-                engine: "mews",
-                url: "https://app.mews.com/d/1",
-            })
-        ).toBe(true);
     });
 
     it("asks about the guests the link passes on", () => {
@@ -99,5 +76,40 @@ describe("booking links", () => {
         expect(
             todayIn("America/Denver", new Date("2026-12-31T05:00:00Z"))
         ).toBe("2026-12-30");
+    });
+});
+
+describe("amenityButton", () => {
+    const page = { href: "https://book.example.com/lessons" };
+    const form = {
+        template:
+            "https://book.example.com/?d=(CHECKINYEAR)-(CHECKINMONTH)-(CHECKINDAY)&n=(LENGTH)",
+    };
+    const call = {
+        label: "Call us",
+        type: "custom" as const,
+        url: "tel:+14065550123",
+    };
+
+    it("is the editor's link, over the booking page", () => {
+        expect(amenityButton(call, page)).toEqual({ kind: "link" });
+        expect(amenityButton(call, undefined)).toEqual({ kind: "link" });
+    });
+
+    it("is the booking page without one, with the editor's text if given", () => {
+        expect(amenityButton(null, page)).toEqual({
+            kind: "booking",
+            href: page.href,
+        });
+        expect(
+            amenityButton({ label: "Book a lesson", type: "custom" }, page)
+        ).toEqual({ kind: "booking", href: page.href, label: "Book a lesson" });
+    });
+
+    it("is nothing for a booking form, or neither", () => {
+        expect(amenityButton(null, form)).toBeUndefined();
+        expect(
+            amenityButton({ label: "Text only" }, undefined)
+        ).toBeUndefined();
     });
 });

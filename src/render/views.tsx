@@ -2,6 +2,7 @@ import type { SerializedEditorState } from "@payloadcms/richtext-lexical/lexical
 import type { CollectionSlug, AuthenticatedUser } from "payload";
 
 import { EMPLOYMENT_TYPES } from "../collections/jobs.ts";
+import { hasCapability } from "../data/types.ts";
 import type { MessageKey } from "../i18n/translator.ts";
 import { asLocale } from "../localization.ts";
 import { documentPath } from "../preview.ts";
@@ -19,16 +20,12 @@ import {
     formatDate,
     formatEventDates,
     formatHours,
-} from "./format.ts";
-import {
     formatWeekdays,
-    scheduleDates,
-    shownSchedules,
-    type ShownSchedule,
-} from "./hours.tsx";
+} from "./format.ts";
+import { scheduleDates, shownSchedules, type ShownSchedule } from "./hours.tsx";
 import { RenderBlocks, type LayoutBlock } from "./blocks.tsx";
-import { bookingTemplate } from "./booking.ts";
-import { Booking, type AmenityBooking } from "./hotelBooking.tsx";
+import { bookingLink, type BookingLink } from "./booking.ts";
+import { Booking, liveAmenity } from "./hotelBooking.tsx";
 import { Icon, type IconName } from "./icons.tsx";
 import {
     amenityHoursToday,
@@ -46,9 +43,17 @@ import {
     type LabeledLink,
 } from "./links.ts";
 import { MediaImage } from "./MediaImage.tsx";
+import { AmenityMenus } from "./menus.tsx";
 import { PAGE_CARDS } from "./populate.ts";
 import { Prose } from "./Prose.tsx";
-import { Status, statusLabel } from "./snowReport.tsx";
+import {
+    eventOccurrences,
+    formatRepeat,
+    formatRepeatUntil,
+    nextOccurrence,
+    repeats,
+} from "./recurrence.ts";
+import { statusLabel } from "./snowReport.tsx";
 import { linkUntranslated } from "./untranslated.ts";
 import {
     amenityJsonLd,
@@ -239,6 +244,7 @@ function DetailLayout({
     lead,
     image,
     headerImage,
+    logo,
     aside,
     children,
     after,
@@ -251,6 +257,11 @@ function DetailLayout({
     lead?: string | null;
     image?: MediaDoc;
     headerImage?: MediaDoc;
+    /**
+     * A logo over the card (atop the text without one), an amenity's: on
+     * the page's background, or a light tile in dark mode.
+     */
+    logo?: string;
     aside?: React.ReactNode;
     children?: React.ReactNode;
     /** The editor's blocks, below the details. */
@@ -263,6 +274,13 @@ function DetailLayout({
             ? lead
             : null;
     const leadUnderHeader = lead && !leadInHeader ? lead : null;
+    const logoTile = logo ? (
+        <div className="mtn-detail__logo" data-logo="">
+            {/* The heading names it, so its logo says nothing more. */}
+            {/* eslint-disable-next-line @next/next/no-img-element -- the source's image, sized by CSS. */}
+            <img src={logo} alt="" decoding="async" />
+        </div>
+    ) : null;
     return (
         <>
             <article
@@ -302,10 +320,16 @@ function DetailLayout({
                     </header>
                 </div>
                 <div className="mtn-block mtn-detail">
-                    {aside ? (
+                    {logo && aside ? (
+                        <div className="mtn-detail__side">
+                            {logoTile}
+                            <aside className="mtn-detail__aside">{aside}</aside>
+                        </div>
+                    ) : aside ? (
                         <aside className="mtn-detail__aside">{aside}</aside>
                     ) : null}
                     <div className="mtn-detail__main">
+                        {logo && !aside ? logoTile : null}
                         {leadUnderHeader ? (
                             <p className="mtn-detail__lead">
                                 {leadUnderHeader}
@@ -416,10 +440,17 @@ export function EventView({
         };
     context: RenderContext;
 }) {
+    const { timezone } = context.settings;
     const amenity =
         event.amenity && typeof event.amenity === "object"
             ? event.amenity
             : undefined;
+    // A repeating event at its next date, and the few after it.
+    const now = new Date();
+    const next = nextOccurrence(event, timezone, now);
+    const later = repeats(event)
+        ? eventOccurrences(event, timezone, { from: now, limit: 7 }).slice(1)
+        : [];
     const button =
         linkHref(event.link) && event.link?.label ? (
             <div className="mtn-detail__actions">
@@ -440,10 +471,25 @@ export function EventView({
                             {
                                 icon: "calendar",
                                 content: formatEventDates(
-                                    event,
-                                    context.settings.timezone,
+                                    next,
+                                    timezone,
                                     context.locale
                                 ),
+                            },
+                            {
+                                icon: "repeat",
+                                content: repeats(event) ? (
+                                    <>
+                                        {formatRepeat(event, context.t)}
+                                        <RepeatUntil
+                                            text={formatRepeatUntil(
+                                                event,
+                                                timezone,
+                                                context.t
+                                            )}
+                                        />
+                                    </>
+                                ) : null,
                             },
                             {
                                 icon: "pin",
@@ -458,14 +504,59 @@ export function EventView({
                             },
                         ]}
                     />
+                    {later.length ? (
+                        <div className="mtn-detail__dates">
+                            <h2>{context.t("events.nextDates")}</h2>
+                            <ul>
+                                {later.map((date) => (
+                                    <li key={date.startsAt}>
+                                        {formatEventDates(
+                                            date,
+                                            timezone,
+                                            context.locale
+                                        )}
+                                    </li>
+                                ))}
+                            </ul>
+                        </div>
+                    ) : null}
                     {button}
                 </>
             }
         >
-            <JsonLd data={eventJsonLd(event, context)} />
+            <JsonLd data={eventJsonLd(next, context)} />
             <Body content={event.content} context={context} />
         </DetailLayout>
     );
+}
+
+/** A repeating event's last day, on a line of its own under its rule. */
+function RepeatUntil({ text }: { text: string }) {
+    return text ? <span className="mtn-detail__fact-note">{text}</span> : null;
+}
+
+/**
+ * An amenity's one button: the editor's link, or else its booking page from
+ * the data source, with the editor's text in place of "Book now" if they
+ * gave some. A booking form for a stay isn't a button, so the editor's
+ * link can go with it.
+ */
+export function amenityButton(
+    link: LabeledLink | null | undefined,
+    booking: BookingLink | undefined
+):
+    | { kind: "link" }
+    | { kind: "booking"; href: string; label?: string }
+    | undefined {
+    if (linkHref(link) && link?.label) return { kind: "link" };
+    if (booking && "href" in booking) {
+        return {
+            kind: "booking",
+            href: booking.href,
+            ...(link?.label && { label: link.label }),
+        };
+    }
+    return undefined;
 }
 
 export async function AmenityView({
@@ -474,18 +565,26 @@ export async function AmenityView({
 }: {
     doc: AmenityDoc &
         WithContent &
-        WithLayout &
-        AmenityBooking & {
+        WithLayout & {
             showHours?: boolean | null;
             link?: LabeledLink | null;
             meta?: { description?: string | null } | null;
         };
     context: RenderContext;
 }) {
-    const amenity = await context.data
-        .getAmenities()
-        .then((amenities) => amenities.find((a) => a.id === doc.amenity))
-        .catch(() => undefined);
+    // Both at once: the menus are a request of their own. The page shows
+    // without them rather than not at all.
+    const [amenity, menus] = await Promise.all([
+        liveAmenity(doc.amenity, context),
+        hasCapability(context.source, "menus")
+            ? context.data
+                  .getMenus()
+                  .then((all) =>
+                      all.filter((menu) => menu.amenityId === doc.amenity)
+                  )
+                  .catch(() => [])
+            : [],
+    ]);
     const { t } = context;
     const { locale } = t;
     const schedules = amenity?.schedules ?? [];
@@ -500,23 +599,31 @@ export async function AmenityView({
     const upcoming = shown.filter((row) => !row.schedule.inEffect);
     const today = amenityHoursToday(amenity, t);
     const status = statusLabel(amenity?.status, "amenity", t);
+    // "Closed" over "Closed today" says it twice.
+    const todayLine =
+        today && (amenity?.hoursToday || amenity?.status !== "closed")
+            ? today
+            : null;
     const hours =
         doc.showHours !== false && (status || today || schedules.length) ? (
             <section className="mtn-hours" data-block="amenity-hours">
                 <h2>{t("hoursPage.heading")}</h2>
-                {status ? (
-                    <p className="mtn-hours__status">
-                        <Status status={amenity?.status} of="amenity" t={t} />
-                    </p>
-                ) : null}
-                {today ? (
-                    <p
-                        className="mtn-hours__today"
-                        data-closed={amenity?.hoursToday ? undefined : ""}
-                    >
-                        {amenity?.hoursToday
-                            ? t("hours.today", { hours: today })
-                            : today}
+                {status || todayLine ? (
+                    <p className="mtn-hours__now" data-status={amenity?.status}>
+                        {status ? (
+                            <span className="mtn-hours__status">
+                                <span
+                                    className="mtn-hours__dot"
+                                    aria-hidden="true"
+                                />
+                                {status}
+                            </span>
+                        ) : null}
+                        {todayLine ? (
+                            <span className="mtn-hours__today">
+                                {todayLine}
+                            </span>
+                        ) : null}
                     </p>
                 ) : null}
                 {current.length ? (
@@ -550,20 +657,29 @@ export async function AmenityView({
                 ) : null}
             </section>
         ) : null;
+    // A hotel's first thing to do, so the card starts with it.
+    const link = bookingLink(amenity?.bookingUrl);
+    const booking =
+        link && "template" in link ? (
+            <section
+                className="mtn-amenity-booking"
+                data-block="amenity-booking"
+            >
+                <h2>{t("booking.heading")}</h2>
+                <Booking link={link} context={context} />
+            </section>
+        ) : null;
+    const action = amenityButton(doc.link, link);
     const button =
-        linkHref(doc.link) && doc.link?.label ? (
+        action?.kind === "link" ? (
             <div className="mtn-detail__actions">
                 <LinkButton link={doc.link} context={context} />
             </div>
+        ) : action?.kind === "booking" ? (
+            <div className="mtn-detail__actions">
+                <Booking link={action} label={action.label} context={context} />
+            </div>
         ) : null;
-    // A hotel's first thing to do, so the card starts with it.
-    const template = bookingTemplate(doc.booking);
-    const booking = template ? (
-        <section className="mtn-amenity-booking" data-block="amenity-booking">
-            <h2>{t("booking.heading")}</h2>
-            <Booking template={template} context={context} />
-        </section>
-    ) : null;
 
     return (
         <DetailLayout
@@ -572,6 +688,7 @@ export async function AmenityView({
             title={doc.title}
             lead={doc.summary || amenity?.description}
             headerImage={amenityImage(doc, amenity)}
+            logo={amenity?.logoUrl}
             after={
                 <RenderBlocks
                     blocks={doc.layout}
@@ -589,8 +706,9 @@ export async function AmenityView({
                 ) : null
             }
         >
-            <JsonLd data={amenityJsonLd(doc, amenity, context)} />
+            <JsonLd data={amenityJsonLd(doc, amenity, context, menus)} />
             <Body content={doc.content} context={context} />
+            <AmenityMenus menus={menus} context={context} />
         </DetailLayout>
     );
 }

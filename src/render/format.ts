@@ -290,3 +290,71 @@ export function formatAges(
     if (max != null) return t("ages.under", { max });
     return undefined;
 }
+
+const WEEKDAYS = [
+    "Monday",
+    "Tuesday",
+    "Wednesday",
+    "Thursday",
+    "Friday",
+    "Saturday",
+    "Sunday",
+];
+
+/** Monday is 0; a day MtnCMS doesn't know, 7. */
+export function weekdayIndex(day: string): number {
+    const index = WEEKDAYS.indexOf(day);
+    return index === -1 ? 7 : index;
+}
+
+/** A weekday's name in the locale; Monday is 0. */
+export function weekdayName(
+    day: number,
+    locale: string,
+    width: "long" | "short" = "long"
+): string {
+    // January 2, 2023 was a Monday.
+    return new Intl.DateTimeFormat(locale, {
+        timeZone: "UTC",
+        weekday: width,
+    }).format(new Date(Date.UTC(2023, 0, 2 + day)));
+}
+
+/**
+ * A schedule's days in words: "Every day", "Monday – Friday",
+ * "Saturday & Sunday", or runs of them, e.g. "Monday, Thursday – Sunday".
+ */
+export function formatWeekdays(
+    days: string[],
+    t: Says<"hoursPage.everyDay" | "hoursPage.dayPair">
+): string {
+    const set = new Set(days.map(weekdayIndex).filter((day) => day < 7));
+    if (set.size === 7) return t("hoursPage.everyDay");
+    if (!set.size) return "";
+    // Start after a day it's closed, so a run over the weekend
+    // ("Friday – Monday") stays whole.
+    let start = 0;
+    if (set.has(0) && set.has(6)) {
+        while (set.has(start)) start++;
+    }
+    const runs: number[][] = [];
+    for (let offset = 0; offset < 7; offset++) {
+        const day = (start + offset) % 7;
+        if (!set.has(day)) continue;
+        const run = runs.at(-1);
+        if (run && (run.at(-1)! + 1) % 7 === day) run.push(day);
+        else runs.push([day]);
+    }
+    return runs
+        .map((run) => {
+            const [first, last] = [
+                weekdayName(run[0]!, t.locale),
+                weekdayName(run.at(-1)!, t.locale),
+            ];
+            if (run.length === 1) return first;
+            return run.length === 2
+                ? t("hoursPage.dayPair", { first, last })
+                : `${first} – ${last}`;
+        })
+        .join(", ");
+}
